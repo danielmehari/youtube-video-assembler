@@ -1,0 +1,40 @@
+name: Assemble YouTube Short
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: "Episode ID matching Drive filenames (example: YT-1)"
+        required: true
+        default: "YT-1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: video-assembly-\${{ github.event.inputs.episode_id }}
+  cancel-in-progress: false
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg and Python packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          python -m pip install --upgrade pip
+          pip install google-api-python-client google-auth
+      - name: Assemble video and upload to Google Drive
+        env:
+          GDRIVE_SERVICE_ACCOUNT_JSON: \${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
+          EPISODE_ID: \${{ github.event.inputs.episode_id }}
+        run: python scripts/assemble_video.py
