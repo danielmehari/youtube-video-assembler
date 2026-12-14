@@ -2,7 +2,10 @@ import json
 import os
 import subprocess
 from pathlib import Path
-from urllib.request import Request, urlopen
+
+import google.auth
+from google.oauth2 import service_account
+from google.auth.transport.requests import AuthorizedSession
 
 manifest = json.loads(os.environ["ASSETS_MANIFEST"])
 episode_id = manifest["episode_id"]
@@ -13,17 +16,25 @@ work.mkdir(exist_ok=True)
 required = ["narration.wav", "subtitles.srt"] + [f"{episode_id}_{i}.png" for i in range(1, 16)]
 missing = [name for name in required if name not in assets]
 if missing:
-    raise RuntimeError(f"Missing assets in manifest: {missing}")
+    raise RuntimeError(f"Missing Drive file IDs in manifest: {missing}")
 
-def download(url, destination):
-    request = Request(url, headers={"User-Agent": "youtube-video-assembler"})
-    with urlopen(request, timeout=120) as response:
-        Path(destination).write_bytes(response.read())
+service_account_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
+credentials = service_account.Credentials.from_service_account_info(
+    service_account_info,
+    scopes=["https://www.googleapis.com/auth/drive.readonly"],
+)
+session = AuthorizedSession(credentials)
+
+def download_drive_file(file_id, destination):
+    url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+    response = session.get(url, timeout=180)
+    response.raise_for_status()
+    Path(destination).write_bytes(response.content)
 
 for i in range(1, 16):
-    download(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
-download(assets["narration.wav"], work / "narration.wav")
-download(assets["subtitles.srt"], work / "subtitles.srt")
+    download_drive_file(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
+download_drive_file(assets["narration.wav"], work / "narration.wav")
+download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
 
 concat = work / "images.txt"
 with concat.open("w", encoding="utf-8") as fp:
