@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       assets_manifest:
-        description: "JSON manifest of temporary Activepieces download URLs (passed automatically)"
+        description: "JSON manifest containing Google Drive file IDs (passed automatically)"
         required: true
         type: string
 
@@ -22,13 +22,16 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install FFmpeg and subtitle fonts
+      - name: Install FFmpeg, subtitle fonts, and Google auth
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
-      - name: Download assets and render MP4
+          python -m pip install --upgrade pip
+          pip install google-auth
+      - name: Download Drive assets and render MP4
         env:
           ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
+          GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
         run: python scripts/assemble_video.py
       - name: Save rendered MP4 as workflow artifact
         uses: actions/upload-artifact@v4
