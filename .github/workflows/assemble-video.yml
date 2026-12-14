@@ -12,7 +12,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: video-assembly-\${{ github.event.inputs.episode_id }}
+  group: video-assembly-${{ github.event.inputs.episode_id }}
   cancel-in-progress: false
 
 jobs:
@@ -34,7 +34,7 @@ jobs:
           pip install google-api-python-client google-auth
       - name: Assemble video and upload to Google Drive
         env:
-          GDRIVE_SERVICE_ACCOUNT_JSON: \${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
+          GDRIVE_SERVICE_ACCOUNT_JSON: ${{ secrets.GDRIVE_SERVICE_ACCOUNT_JSON }}
           GDRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
-          EPISODE_ID: \${{ github.event.inputs.episode_id }}
+          EPISODE_ID: ${{ github.event.inputs.episode_id }}
         run: python scripts/assemble_video.py
