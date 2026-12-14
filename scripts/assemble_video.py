@@ -39,8 +39,8 @@ download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
 concat = work / "images.txt"
 with concat.open("w", encoding="utf-8") as fp:
     for i in range(1, 16):
-        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\\nduration 4\\n")
-    fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\\n")
+        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
+    fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
 
 output = work / f"{episode_id}_final.mp4"
 cmd = [
@@ -65,12 +65,12 @@ metadata = json.dumps({
 }).encode("utf-8")
 media = output.read_bytes()
 body = (
-    b"--" + boundary.encode() + b"\\r\\n"
-    b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
-    + metadata + b"\\r\\n"
-    + b"--" + boundary.encode() + b"\\r\\n"
-    b"Content-Type: video/mp4\\r\\n\\r\\n"
-    + media + b"\\r\\n"
+    b"--" + boundary.encode() + b"\r\n"
+    b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+    + metadata + b"\r\n"
+    + b"--" + boundary.encode() + b"\r\n"
+    b"Content-Type: video/mp4\r\n\r\n"
+    + media + b"\r\n"
     + b"--" + boundary.encode() + b"--"
 )
 upload = session.post(
