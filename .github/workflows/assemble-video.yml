@@ -22,12 +22,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install FFmpeg, subtitle fonts, and Google auth
+      - name: Install FFmpeg, subtitle fonts, and Python dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core
           python -m pip install --upgrade pip
-          pip install google-auth
+          python -m pip install google-auth requests
       - name: Download Drive assets, render MP4, and upload to Drive
         env:
           ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
