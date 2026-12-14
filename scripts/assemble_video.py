@@ -26,8 +26,14 @@ credentials = service_account.Credentials.from_service_account_info(
 session = AuthorizedSession(credentials)
 
 def download_drive_file(file_id, destination):
-    url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+    url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&supportsAllDrives=true"
     response = session.get(url, timeout=180)
+    if response.status_code == 404:
+        raise RuntimeError(
+            f"Google Drive returned 404 for file ID {file_id}. "
+            "Check that the service account has access to this file or its parent folder. "
+            "If the file is in a Shared Drive, supportsAllDrives is enabled in this request."
+        )
     response.raise_for_status()
     Path(destination).write_bytes(response.content)
 
@@ -55,7 +61,6 @@ cmd = [
 ]
 subprocess.run(cmd, check=True)
 
-# Upload the rendered MP4 into the configured Google Drive folder.
 folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
 boundary = "chatgpt_" + uuid.uuid4().hex
 metadata = json.dumps({
@@ -74,7 +79,7 @@ body = (
     + b"--" + boundary.encode() + b"--"
 )
 upload = session.post(
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink",
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink",
     data=body,
     headers={"Content-Type": f"multipart/related; boundary={boundary}"},
     timeout=600,
