@@ -1,6 +1,7 @@
 import json
 import os
 import subprocess
+import requests
 import uuid
 from pathlib import Path
 
@@ -61,6 +62,36 @@ cmd = [
 ]
 subprocess.run(cmd, check=True)
 
+# Upload with the user's Google account (OAuth), not the service account.
+# This makes the file count against the user's My Drive quota and avoids the
+# service-account storage quota limitation.
+oauth_client_id = os.environ.get("GOOGLE_OAUTH_CLIENT_ID")
+oauth_client_secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET")
+oauth_refresh_token = os.environ.get("GOOGLE_OAUTH_REFRESH_TOKEN")
+if not all([oauth_client_id, oauth_client_secret, oauth_refresh_token]):
+    raise RuntimeError(
+        "MP4 was rendered successfully, but Drive upload was not configured. "
+        "Add GitHub Actions secrets GOOGLE_OAUTH_CLIENT_ID, "
+        "GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REFRESH_TOKEN."
+    )
+
+token_response = requests.post(
+    "https://oauth2.googleapis.com/token",
+    data={
+        "client_id": oauth_client_id,
+        "client_secret": oauth_client_secret,
+        "refresh_token": oauth_refresh_token,
+        "grant_type": "refresh_token",
+    },
+    timeout=60,
+)
+if not token_response.ok:
+    raise RuntimeError(
+        f"Google OAuth token refresh failed: HTTP {token_response.status_code}: "
+        f"{token_response.text}"
+    )
+user_access_token = token_response.json()["access_token"]
+
 folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
 boundary = "chatgpt_" + uuid.uuid4().hex
 metadata = json.dumps({
@@ -70,21 +101,27 @@ metadata = json.dumps({
 }).encode("utf-8")
 media = output.read_bytes()
 body = (
-    b"--" + boundary.encode() + b"\r\n"
-    b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
-    + metadata + b"\r\n"
-    + b"--" + boundary.encode() + b"\r\n"
-    b"Content-Type: video/mp4\r\n\r\n"
-    + media + b"\r\n"
+    b"--" + boundary.encode() + b"\\r\\n"
+    b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
+    + metadata + b"\\r\\n"
+    + b"--" + boundary.encode() + b"\\r\\n"
+    b"Content-Type: video/mp4\\r\\n\\r\\n"
+    + media + b"\\r\\n"
     + b"--" + boundary.encode() + b"--"
 )
-upload = session.post(
+upload = requests.post(
     "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink",
     data=body,
-    headers={"Content-Type": f"multipart/related; boundary={boundary}"},
+    headers={
+        "Authorization": f"Bearer {user_access_token}",
+        "Content-Type": f"multipart/related; boundary={boundary}",
+    },
     timeout=600,
 )
-upload.raise_for_status()
+if not upload.ok:
+    raise RuntimeError(
+        f"Google Drive upload failed: HTTP {upload.status_code}: {upload.text}"
+    )
 uploaded = upload.json()
 print(json.dumps({
     "status": "rendered_and_uploaded",
