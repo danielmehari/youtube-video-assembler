@@ -28,10 +28,11 @@ jobs:
           sudo apt-get install -y ffmpeg fonts-dejavu-core
           python -m pip install --upgrade pip
           pip install google-auth
-      - name: Download Drive assets and render MP4
+      - name: Download Drive assets, render MP4, and upload to Drive
         env:
           ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
           GOOGLE_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_JSON }}
+          OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
         run: python scripts/assemble_video.py
       - name: Save rendered MP4 as workflow artifact
         uses: actions/upload-artifact@v4
