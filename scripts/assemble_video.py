@@ -101,12 +101,12 @@ metadata = json.dumps({
 }).encode("utf-8")
 media = output.read_bytes()
 body = (
-    b"--" + boundary.encode() + b"\\r\\n"
-    b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
-    + metadata + b"\\r\\n"
-    + b"--" + boundary.encode() + b"\\r\\n"
-    b"Content-Type: video/mp4\\r\\n\\r\\n"
-    + media + b"\\r\\n"
+    b"--" + boundary.encode() + b"\r\n"
+    b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+    + metadata + b"\r\n"
+    + b"--" + boundary.encode() + b"\r\n"
+    b"Content-Type: video/mp4\r\n\r\n"
+    + media + b"\r\n"
     + b"--" + boundary.encode() + b"--"
 )
 upload = requests.post(
