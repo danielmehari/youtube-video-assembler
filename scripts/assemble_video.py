@@ -1,9 +1,9 @@
 import json
 import os
 import subprocess
+import uuid
 from pathlib import Path
 
-import google.auth
 from google.oauth2 import service_account
 from google.auth.transport.requests import AuthorizedSession
 
@@ -21,7 +21,7 @@ if missing:
 service_account_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
 credentials = service_account.Credentials.from_service_account_info(
     service_account_info,
-    scopes=["https://www.googleapis.com/auth/drive.readonly"],
+    scopes=["https://www.googleapis.com/auth/drive"],
 )
 session = AuthorizedSession(credentials)
 
@@ -39,8 +39,8 @@ download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
 concat = work / "images.txt"
 with concat.open("w", encoding="utf-8") as fp:
     for i in range(1, 16):
-        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
-    fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
+        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\\nduration 4\\n")
+    fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\\n")
 
 output = work / f"{episode_id}_final.mp4"
 cmd = [
@@ -54,4 +54,38 @@ cmd = [
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
-print(json.dumps({"status": "rendered", "episode_id": episode_id, "output": str(output)}))
+
+# Upload the rendered MP4 into the configured Google Drive folder.
+folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
+boundary = "chatgpt_" + uuid.uuid4().hex
+metadata = json.dumps({
+    "name": f"{episode_id}_final.mp4",
+    "mimeType": "video/mp4",
+    "parents": [folder_id],
+}).encode("utf-8")
+media = output.read_bytes()
+body = (
+    b"--" + boundary.encode() + b"\\r\\n"
+    b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
+    + metadata + b"\\r\\n"
+    + b"--" + boundary.encode() + b"\\r\\n"
+    b"Content-Type: video/mp4\\r\\n\\r\\n"
+    + media + b"\\r\\n"
+    + b"--" + boundary.encode() + b"--"
+)
+upload = session.post(
+    "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink",
+    data=body,
+    headers={"Content-Type": f"multipart/related; boundary={boundary}"},
+    timeout=600,
+)
+upload.raise_for_status()
+uploaded = upload.json()
+print(json.dumps({
+    "status": "rendered_and_uploaded",
+    "episode_id": episode_id,
+    "output": str(output),
+    "drive_file_id": uploaded.get("id"),
+    "drive_file_name": uploaded.get("name"),
+    "drive_web_view_link": uploaded.get("webViewLink"),
+}))
