@@ -41,6 +41,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ fromJSON(inputs.assets_manifest).episode_id }}-final-video
-          path: work/*_final.mp4
+          path: work/*_final*.mp4
           if-no-files-found: error
           retention-days: 7
