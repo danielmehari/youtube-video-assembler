@@ -76,7 +76,7 @@ def ass_time(seconds):
     return f"{hh}:{mm:02d}:{ss:02d}.{cc:02d}"
 
 srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
-blocks = re.split(r"\\n\\s*\\n", srt_text.strip())
+blocks = re.split(r"\n\s*\n", srt_text.strip())
 ass_events = []
 for block in blocks:
     lines = block.splitlines()
@@ -85,7 +85,7 @@ for block in blocks:
     start_text, end_text = [part.strip() for part in lines[1].split("-->")]
     start = srt_time_to_seconds(start_text)
     end = srt_time_to_seconds(end_text)
-    caption = " ".join(lines[2:]).replace(r"\\N", " ").strip()
+    caption = " ".join(lines[2:]).replace(r"\N", " ").strip()
     words = caption.split()
     if not words:
         continue
@@ -94,8 +94,8 @@ for block in blocks:
     karaoke = []
     for index, word in enumerate(words):
         duration = base + (1 if index < remainder else 0)
-        safe_word = word.replace("{", r"\\{").replace("}", r"\\}")
-        karaoke.append(f"{{\\\\kf{duration}}}{safe_word}")
+        safe_word = word.replace("{", r"\{").replace("}", r"\}")
+        karaoke.append(f"{{\\kf{duration}}}{safe_word}")
     ass_events.append(
         f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
         + " ".join(karaoke)
@@ -116,7 +116,7 @@ Style: Default,DejaVu Sans,46,&H0000D7FF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
-(work / "subtitles.ass").write_text(ass_header + "\\n".join(ass_events) + "\\n", encoding="utf-8")
+(work / "subtitles.ass").write_text(ass_header + "\n".join(ass_events) + "\n", encoding="utf-8")
 
 
 concat = work / "images.txt"
