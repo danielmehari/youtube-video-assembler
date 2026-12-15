@@ -113,19 +113,25 @@ for block in blocks:
         if current_line:
             wrapped_lines.append(current_line)
     caption = r"\N".join(wrapped_lines[:3])
-    words = caption.split()
+    caption_lines = caption.split(r"\N")
+    words = [word for line in caption_lines for word in line.split()]
     if not words:
         continue
     total_cs = max(len(words), round((end - start) * 100))
     base, remainder = divmod(total_cs, len(words))
-    karaoke = []
-    for index, word in enumerate(words):
-        duration = base + (1 if index < remainder else 0)
-        safe_word = word.replace("{", r"\{").replace("}", r"\}")
-        karaoke.append(f"{{\\kf{duration}}}{safe_word}")
+    karaoke_lines = []
+    word_index = 0
+    for line in caption_lines:
+        line_tokens = []
+        for word in line.split():
+            duration = base + (1 if word_index < remainder else 0)
+            safe_word = word.replace("{", r"\{").replace("}", r"\}")
+            line_tokens.append(f"{{\\kf{duration}}}{safe_word}")
+            word_index += 1
+        karaoke_lines.append(" ".join(line_tokens))
     ass_events.append(
         f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
-        + " ".join(karaoke)
+        + r"\N".join(karaoke_lines)
     )
 
 ass_header = """[Script Info]
