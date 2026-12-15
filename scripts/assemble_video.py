@@ -64,15 +64,15 @@ with concat.open("w", encoding="utf-8") as fp:
         fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
     fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
 
-output = work / f"{episode_id}_final_v2.mp4"
+output = work / f"{episode_id}_final.mp4"
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
     "-i", str(work / "narration.wav"),
-    "-vf", "scale=1080:1920:force_original_aspect_ratio=decrease,"
-           "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,"
-           "subtitles=work/subtitles.srt:force_style='FontName=DejaVu Sans,FontSize=20,Outline=2,Shadow=1,Alignment=2,MarginV=90'",
+    "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
+           "crop=1080:1920,setsar=1,"
+           "subtitles=work/subtitles.srt:force_style='FontName=DejaVu Sans,FontSize=18,Bold=1,Outline=1,Shadow=0,Alignment=2,MarginL=90,MarginR=90,MarginV=150,WrapStyle=2'",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=0.73,apad",
+    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=0.73,apad,atrim=duration=60",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
