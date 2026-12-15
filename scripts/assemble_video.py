@@ -3,6 +3,9 @@ import os
 import subprocess
 import requests
 import uuid
+import math
+import wave
+import struct
 from pathlib import Path
 
 
@@ -57,6 +60,52 @@ for i in range(1, 16):
     download_drive_file(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
 download_drive_file(assets["narration.wav"], work / "narration.wav")
 download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
+
+# Compose an original, royalty-free 60-second instrumental bed locally.
+# Soft pads + gentle piano-like plucks; darker harmony for crime/mystery stories.
+def make_background_music(path, category, duration=60, sample_rate=22050):
+    is_crime = "crime" in str(category).lower() or "mystery" in str(category).lower()
+    if is_crime:
+        progression = [(146.83, 174.61, 220.00), (130.81, 155.56, 196.00),
+                      (116.54, 146.83, 174.61), (130.81, 155.56, 196.00)]
+    else:
+        progression = [(130.81, 164.81, 196.00), (110.00, 130.81, 164.81),
+                      (146.83, 174.61, 220.00), (98.00, 130.81, 164.81)]
+    melody = [392.00, 440.00, 493.88, 440.00, 392.00, 329.63,
+              349.23, 392.00, 440.00, 392.00, 329.63, 293.66]
+    total = int(duration * sample_rate)
+    samples = bytearray()
+    for n in range(total):
+        t = n / sample_rate
+        chord = progression[int(t // 4) % len(progression)]
+        # Slow, warm chord pad.
+        pad = 0.0
+        for f in chord:
+            phase = 2 * math.pi * f * t
+            pad += 0.55 * math.sin(phase) + 0.12 * math.sin(2 * phase)
+        pad *= 0.12 / len(chord)
+        # Soft repeating piano-like notes, deliberately sparse beneath speech.
+        beat = t % 1.5
+        note_index = int(t // 1.5) % len(melody)
+        note_freq = melody[note_index]
+        pluck_env = math.exp(-3.8 * beat)
+        pluck = (math.sin(2 * math.pi * note_freq * beat)
+                 + 0.25 * math.sin(2 * math.pi * note_freq * 2 * beat))
+        pluck *= 0.035 * pluck_env
+        # Gentle fade at both ends to avoid clicks or a harsh ending.
+        fade_in = min(1.0, t / 2.0)
+        fade_out = min(1.0, max(0.0, (duration - t) / 4.0))
+        value = (pad + pluck) * fade_in * fade_out
+        value = max(-0.95, min(0.95, value))
+        samples.extend(struct.pack("<h", int(value * 32767)))
+    with wave.open(str(path), "wb") as audio:
+        audio.setnchannels(1)
+        audio.setsampwidth(2)
+        audio.setframerate(sample_rate)
+        audio.writeframes(samples)
+
+make_background_music(work / "background_music.wav", manifest.get("category", "general"))
+
 
 # Convert scene-level SRT captions into styled ASS karaoke subtitles.
 # Each word is highlighted in sequence, approximating a polished short-form story caption.
@@ -162,13 +211,18 @@ output = work / f"{episode_id}_final_revised.mp4"
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
     "-i", str(work / "narration.wav"),
+    "-i", str(work / "background_music.wav"),
+    "-filter_complex",
+    "[1:a]atempo=1.08,apad,atrim=duration=60,afade=t=out:st=57:d=3,volume=1.0[voice];"
+    "[2:a]volume=0.16,afade=t=in:st=0:d=2,afade=t=out:st=55:d=5[music];"
+    "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]",
+    "-map", "0:v", "-map", "[aout]",
     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
            "crop=1080:1920,setsar=1,"
            "zoompan=z='min(zoom+0.0005,1.06)':d=120:s=1080x1920:fps=30,"
            "subtitles=work/subtitles.ass",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=1.08,apad,atrim=duration=60",
-    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
+    "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
 
