@@ -5,8 +5,6 @@ import requests
 import uuid
 from pathlib import Path
 
-from google.oauth2 import service_account
-from google.auth.transport.requests import AuthorizedSession
 
 manifest = json.loads(os.environ["ASSETS_MANIFEST"])
 episode_id = manifest["episode_id"]
@@ -19,12 +17,29 @@ missing = [name for name in required if name not in assets]
 if missing:
     raise RuntimeError(f"Missing Drive file IDs in manifest: {missing}")
 
-service_account_info = json.loads(os.environ["GOOGLE_SERVICE_ACCOUNT_JSON"])
-credentials = service_account.Credentials.from_service_account_info(
-    service_account_info,
-    scopes=["https://www.googleapis.com/auth/drive"],
+# Authenticate as the user's Google account for both downloads and upload.
+oauth_client_id = os.environ["GOOGLE_CLIENT_ID"]
+oauth_client_secret = os.environ["GOOGLE_CLIENT_SECRET"]
+oauth_refresh_token = os.environ["GOOGLE_REFRESH_TOKEN"]
+
+token_response = requests.post(
+    "https://oauth2.googleapis.com/token",
+    data={
+        "client_id": oauth_client_id,
+        "client_secret": oauth_client_secret,
+        "refresh_token": oauth_refresh_token,
+        "grant_type": "refresh_token",
+    },
+    timeout=60,
 )
-session = AuthorizedSession(credentials)
+if not token_response.ok:
+    raise RuntimeError(
+        f"Google OAuth token refresh failed: HTTP {token_response.status_code}: "
+        f"{token_response.text}"
+    )
+user_access_token = token_response.json()["access_token"]
+session = requests.Session()
+session.headers.update({"Authorization": f"Bearer {user_access_token}"})
 
 def download_drive_file(file_id, destination):
     url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&supportsAllDrives=true"
@@ -62,36 +77,7 @@ cmd = [
 ]
 subprocess.run(cmd, check=True)
 
-# Upload with the user's Google account (OAuth), not the service account.
-# This makes the file count against the user's My Drive quota and avoids the
-# service-account storage quota limitation.
-oauth_client_id = os.environ.get("GOOGLE_OAUTH_CLIENT_ID")
-oauth_client_secret = os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET")
-oauth_refresh_token = os.environ.get("GOOGLE_OAUTH_REFRESH_TOKEN")
-if not all([oauth_client_id, oauth_client_secret, oauth_refresh_token]):
-    raise RuntimeError(
-        "MP4 was rendered successfully, but Drive upload was not configured. "
-        "Add GitHub Actions secrets GOOGLE_OAUTH_CLIENT_ID, "
-        "GOOGLE_OAUTH_CLIENT_SECRET, and GOOGLE_OAUTH_REFRESH_TOKEN."
-    )
-
-token_response = requests.post(
-    "https://oauth2.googleapis.com/token",
-    data={
-        "client_id": oauth_client_id,
-        "client_secret": oauth_client_secret,
-        "refresh_token": oauth_refresh_token,
-        "grant_type": "refresh_token",
-    },
-    timeout=60,
-)
-if not token_response.ok:
-    raise RuntimeError(
-        f"Google OAuth token refresh failed: HTTP {token_response.status_code}: "
-        f"{token_response.text}"
-    )
-user_access_token = token_response.json()["access_token"]
-
+# Upload using the same user OAuth access token used for downloads.
 folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
 boundary = "chatgpt_" + uuid.uuid4().hex
 metadata = json.dumps({
