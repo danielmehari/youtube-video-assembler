@@ -256,11 +256,20 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 (work / "subtitles.ass").write_text(ass_header + "\n".join(ass_events) + "\n", encoding="utf-8")
 
 
-concat = work / "images.txt"
-with concat.open("w", encoding="utf-8") as fp:
+clips_list = work / "clips.txt"
+with clips_list.open("w", encoding="utf-8") as fp:
     for i, duration in enumerate(scene_durations, start=1):
-        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration {duration:.6f}\n")
-    fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
+        clip = work / f"scene_clip_{i:02d}.mp4"
+        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
+        clip_cmd = [
+            "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
+            "-i", str(work / f"scene_{i:02d}.png"),
+            "-t", f"{duration:.6f}", "-vf", video_filter,
+            "-an", "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "23", "-pix_fmt", "yuv420p", str(clip)
+        ]
+        subprocess.run(clip_cmd, check=True)
+        fp.write(f"file '{clip.resolve().as_posix()}'\\n")
 
 fade_duration = min(4.0, total_duration)
 fade_start = max(0.0, total_duration - fade_duration)
@@ -274,15 +283,12 @@ filter_complex = (
     "alimiter=limit=0.95[aout]"
 )
 cmd = [
-    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
+    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(clips_list),
     "-i", str(work / "narration.wav"),
     "-i", str(work / "background_music.wav"),
     "-filter_complex", filter_complex,
     "-map", "0:v", "-map", "[aout]",
-    "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
-           "crop=1080:1920,setsar=1,"
-           "zoompan=z='min(zoom+0.0005,1.06)':d=120:s=1080x1920:fps=30,"
-           "subtitles=work/subtitles.ass",
+    "-vf", "subtitles=work/subtitles.ass",
     "-r", "30", "-t", f"{total_duration:.6f}", "-c:v", "libx264", "-preset", "veryfast",
     "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
