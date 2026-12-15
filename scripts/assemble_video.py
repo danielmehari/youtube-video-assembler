@@ -70,9 +70,10 @@ cmd = [
     "-i", str(work / "narration.wav"),
     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
            "crop=1080:1920,setsar=1,"
+           "zoompan=z='min(zoom+0.00012,1.06)':d=1:s=1080x1920:fps=30,"
            "subtitles=work/subtitles.srt:force_style='FontName=DejaVu Sans,FontSize=18,Bold=1,Outline=1,Shadow=0,Alignment=2,MarginL=90,MarginR=90,MarginV=150,WrapStyle=2'",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=0.73,apad,atrim=duration=60",
+    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "apad,atrim=duration=60",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
