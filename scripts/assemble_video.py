@@ -12,10 +12,13 @@ from pathlib import Path
 manifest = json.loads(os.environ["ASSETS_MANIFEST"])
 episode_id = manifest["episode_id"]
 assets = manifest["files"]
+scene_count = int(manifest.get("scene_count", 15))
+if scene_count < 1 or scene_count > 15:
+    raise RuntimeError(f"scene_count must be between 1 and 15; got {scene_count}")
 work = Path("work")
 work.mkdir(exist_ok=True)
 
-required = ["story.json"] + [f"{episode_id}_{i}.png" for i in range(1, 16)] + [f"scene_{i}.wav" for i in range(1, 16)]
+required = ["story.json"] + [f"{episode_id}_{i}.png" for i in range(1, scene_count + 1)] + [f"scene_{i}.wav" for i in range(1, scene_count + 1)]
 missing = [name for name in required if name not in assets]
 if missing:
     raise RuntimeError(f"Missing Drive file IDs in manifest: {missing}")
@@ -56,15 +59,16 @@ def download_drive_file(file_id, destination):
     response.raise_for_status()
     Path(destination).write_bytes(response.content)
 
-for i in range(1, 16):
+for i in range(1, scene_count + 1):
     download_drive_file(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
     download_drive_file(assets[f"scene_{i}.wav"], work / f"scene_{i:02d}.wav")
 download_drive_file(assets["story.json"], work / "story.json")
 
 story = json.loads((work / "story.json").read_text(encoding="utf-8"))
 scenes = story.get("scenes", [])
-if len(scenes) != 15:
-    raise RuntimeError(f"Expected 15 story scenes; received {len(scenes)}")
+if len(scenes) < scene_count:
+    raise RuntimeError(f"Expected at least {scene_count} story scenes; received {len(scenes)}")
+scenes = scenes[:scene_count]
 
 def probe_duration(path):
     result = subprocess.run(
@@ -90,7 +94,7 @@ if total_duration < 10 or total_duration > 120:
 # Join the individual scene narrations without speeding up the voice.
 voice_list = work / "voice_segments.txt"
 with voice_list.open("w", encoding="utf-8") as fp:
-    for i in range(1, 16):
+    for i in range(1, scene_count + 1):
         fp.write(f"file '{(work / f'scene_{i:02d}.wav').resolve().as_posix()}'\n")
 subprocess.run([
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
