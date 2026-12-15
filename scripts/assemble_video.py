@@ -15,7 +15,7 @@ assets = manifest["files"]
 work = Path("work")
 work.mkdir(exist_ok=True)
 
-required = ["narration.wav", "subtitles.srt"] + [f"{episode_id}_{i}.png" for i in range(1, 16)]
+required = ["story.json"] + [f"{episode_id}_{i}.png" for i in range(1, 16)] + [f"scene_{i}.wav" for i in range(1, 16)]
 missing = [name for name in required if name not in assets]
 if missing:
     raise RuntimeError(f"Missing Drive file IDs in manifest: {missing}")
@@ -58,12 +58,67 @@ def download_drive_file(file_id, destination):
 
 for i in range(1, 16):
     download_drive_file(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
-download_drive_file(assets["narration.wav"], work / "narration.wav")
-download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
+    download_drive_file(assets[f"scene_{i}.wav"], work / f"scene_{i:02d}.wav")
+download_drive_file(assets["story.json"], work / "story.json")
+
+story = json.loads((work / "story.json").read_text(encoding="utf-8"))
+scenes = story.get("scenes", [])
+if len(scenes) != 15:
+    raise RuntimeError(f"Expected 15 story scenes; received {len(scenes)}")
+
+def probe_duration(path):
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration",
+         "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
+        check=True, capture_output=True, text=True
+    )
+    duration = float(result.stdout.strip())
+    if duration <= 0:
+        raise RuntimeError(f"Invalid audio duration for {path}")
+    return duration
+
+scene_durations = []
+for i, scene in enumerate(scenes, start=1):
+    if not str(scene.get("narration_line", "")).strip():
+        raise RuntimeError(f"Scene {i} has no narration_line")
+    scene_durations.append(probe_duration(work / f"scene_{i:02d}.wav"))
+
+total_duration = sum(scene_durations)
+if total_duration < 10 or total_duration > 120:
+    raise RuntimeError(f"Unexpected total narration duration: {total_duration:.2f}s")
+
+# Join the individual scene narrations without speeding up the voice.
+voice_list = work / "voice_segments.txt"
+with voice_list.open("w", encoding="utf-8") as fp:
+    for i in range(1, 16):
+        fp.write(f"file '{(work / f'scene_{i:02d}.wav').resolve().as_posix()}'\n")
+subprocess.run([
+    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
+    "-c:a", "pcm_s16le", str(work / "narration.wav")
+], check=True)
+
+# Build subtitle cues from the same narration_line and exact measured scene durations.
+def srt_time(seconds):
+    ms = round(seconds * 1000)
+    hh = ms // 3600000
+    mm = (ms // 60000) % 60
+    ss = (ms // 1000) % 60
+    mmm = ms % 1000
+    return f"{hh:02d}:{mm:02d}:{ss:02d},{mmm:03d}"
+
+subtitle_blocks = []
+cursor = 0.0
+for i, (scene, duration) in enumerate(zip(scenes, scene_durations), start=1):
+    caption = str(scene["narration_line"]).strip()
+    subtitle_blocks.append(
+        f"{i}\n{srt_time(cursor)} --> {srt_time(cursor + duration)}\n{caption}"
+    )
+    cursor += duration
+(work / "subtitles.srt").write_text("\n\n".join(subtitle_blocks) + "\n", encoding="utf-8")
 
 # Compose an original, royalty-free 60-second instrumental bed locally.
 # Soft pads + gentle piano-like plucks; darker harmony for crime/mystery stories.
-def make_background_music(path, category, duration=60, sample_rate=22050):
+def make_background_music(path, category, duration, sample_rate=22050):
     is_crime = "crime" in str(category).lower() or "mystery" in str(category).lower()
     if is_crime:
         progression = [(146.83, 174.61, 220.00), (130.81, 155.56, 196.00),
@@ -104,7 +159,7 @@ def make_background_music(path, category, duration=60, sample_rate=22050):
         audio.setframerate(sample_rate)
         audio.writeframes(samples)
 
-make_background_music(work / "background_music.wav", manifest.get("category", "general"))
+make_background_music(work / "background_music.wav", manifest.get("category", "general"), duration=total_duration)
 
 
 # Convert scene-level SRT captions into styled ASS karaoke subtitles.
@@ -203,25 +258,32 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 concat = work / "images.txt"
 with concat.open("w", encoding="utf-8") as fp:
-    for i in range(1, 16):
-        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
+    for i, duration in enumerate(scene_durations, start=1):
+        fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration {duration:.6f}\n")
     fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
 
+fade_duration = min(4.0, total_duration)
+fade_start = max(0.0, total_duration - fade_duration)
 output = work / f"{episode_id}_final_revised.mp4"
+filter_complex = (
+    f"[1:a]apad,atrim=duration={total_duration:.6f},"
+    f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f},volume=1.0[voice];"
+    f"[2:a]volume=0.16,afade=t=in:st=0:d={min(2.0,total_duration):.6f},"
+    f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f}[music];"
+    "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,"
+    "alimiter=limit=0.95[aout]"
+)
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
     "-i", str(work / "narration.wav"),
     "-i", str(work / "background_music.wav"),
-    "-filter_complex",
-    "[1:a]atempo=1.08,apad,atrim=duration=60,afade=t=out:st=57:d=3,volume=1.0[voice];"
-    "[2:a]volume=0.16,afade=t=in:st=0:d=2,afade=t=out:st=55:d=5[music];"
-    "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,alimiter=limit=0.95[aout]",
+    "-filter_complex", filter_complex,
     "-map", "0:v", "-map", "[aout]",
     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
            "crop=1080:1920,setsar=1,"
            "zoompan=z='min(zoom+0.0005,1.06)':d=120:s=1080x1920:fps=30,"
            "subtitles=work/subtitles.ass",
-    "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
+    "-r", "30", "-t", f"{total_duration:.6f}", "-c:v", "libx264", "-preset", "veryfast",
     "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
