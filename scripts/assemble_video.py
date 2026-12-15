@@ -86,6 +86,33 @@ for block in blocks:
     start = srt_time_to_seconds(start_text)
     end = srt_time_to_seconds(end_text)
     caption = " ".join(lines[2:]).replace(r"\N", " ").strip()
+    # Break captions into two balanced, readable lines so text never runs off-screen.
+    words_for_lines = caption.split()
+    wrapped_lines = []
+    current_line = ""
+    for caption_word in words_for_lines:
+        candidate = f"{current_line} {caption_word}".strip()
+        if len(candidate) > 30 and current_line:
+            wrapped_lines.append(current_line)
+            current_line = caption_word
+        else:
+            current_line = candidate
+    if current_line:
+        wrapped_lines.append(current_line)
+    if len(wrapped_lines) > 2:
+        # Use a narrower width for unusually long narration cues.
+        wrapped_lines = []
+        current_line = ""
+        for caption_word in words_for_lines:
+            candidate = f"{current_line} {caption_word}".strip()
+            if len(candidate) > 25 and current_line:
+                wrapped_lines.append(current_line)
+                current_line = caption_word
+            else:
+                current_line = candidate
+        if current_line:
+            wrapped_lines.append(current_line)
+    caption = r"\N".join(wrapped_lines[:3])
     words = caption.split()
     if not words:
         continue
@@ -111,7 +138,7 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,46,&H0000D7FF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,100,100,220,1
+Style: Default,DejaVu Sans,42,&H0000D7FF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,110,110,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -131,10 +158,10 @@ cmd = [
     "-i", str(work / "narration.wav"),
     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
            "crop=1080:1920,setsar=1,"
-           "zoompan=z='min(zoom+0.00012,1.06)':d=1:s=1080x1920:fps=30,"
+           "zoompan=z='min(zoom+0.0005,1.06)':d=120:s=1080x1920:fps=30,"
            "subtitles=work/subtitles.ass",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "apad,atrim=duration=60",
+    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=1.08,apad,atrim=duration=60",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
