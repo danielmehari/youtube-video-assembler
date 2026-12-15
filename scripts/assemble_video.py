@@ -64,7 +64,7 @@ with concat.open("w", encoding="utf-8") as fp:
         fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
     fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
 
-output = work / f"{episode_id}_final.mp4"
+output = work / f"{episode_id}_final_v2.mp4"
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
     "-i", str(work / "narration.wav"),
@@ -72,7 +72,7 @@ cmd = [
            "pad=1080:1920:(ow-iw)/2:(oh-ih)/2,setsar=1,"
            "subtitles=work/subtitles.srt:force_style='FontName=DejaVu Sans,FontSize=20,Outline=2,Shadow=1,Alignment=2,MarginV=90'",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "apad",
+    "-crf", "23", "-pix_fmt", "yuv420p", "-af", "atempo=0.73,apad",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
