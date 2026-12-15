@@ -260,7 +260,7 @@ clips_list = work / "clips.txt"
 with clips_list.open("w", encoding="utf-8") as fp:
     for i, duration in enumerate(scene_durations, start=1):
         clip = work / f"scene_clip_{i:02d}.mp4"
-        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1"
+        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,zoompan=z='min(zoom+0.0005,1.06)':d=1:s=1080x1920:fps=30"
         clip_cmd = [
             "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
             "-i", str(work / f"scene_{i:02d}.png"),
