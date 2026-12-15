@@ -58,6 +58,67 @@ for i in range(1, 16):
 download_drive_file(assets["narration.wav"], work / "narration.wav")
 download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
 
+# Convert scene-level SRT captions into styled ASS karaoke subtitles.
+# Each word is highlighted in sequence, approximating a polished short-form story caption.
+import re
+
+def srt_time_to_seconds(value):
+    hh, mm, rest = value.split(":")
+    ss, ms = rest.split(",")
+    return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(ms) / 1000
+
+def ass_time(seconds):
+    centiseconds = max(0, round(seconds * 100))
+    hh = centiseconds // 360000
+    mm = (centiseconds // 6000) % 60
+    ss = (centiseconds // 100) % 60
+    cc = centiseconds % 100
+    return f"{hh}:{mm:02d}:{ss:02d}.{cc:02d}"
+
+srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
+blocks = re.split(r"\\n\\s*\\n", srt_text.strip())
+ass_events = []
+for block in blocks:
+    lines = block.splitlines()
+    if len(lines) < 3 or "-->" not in lines[1]:
+        continue
+    start_text, end_text = [part.strip() for part in lines[1].split("-->")]
+    start = srt_time_to_seconds(start_text)
+    end = srt_time_to_seconds(end_text)
+    caption = " ".join(lines[2:]).replace(r"\\N", " ").strip()
+    words = caption.split()
+    if not words:
+        continue
+    total_cs = max(len(words), round((end - start) * 100))
+    base, remainder = divmod(total_cs, len(words))
+    karaoke = []
+    for index, word in enumerate(words):
+        duration = base + (1 if index < remainder else 0)
+        safe_word = word.replace("{", r"\\{").replace("}", r"\\}")
+        karaoke.append(f"{{\\\\kf{duration}}}{safe_word}")
+    ass_events.append(
+        f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
+        + " ".join(karaoke)
+    )
+
+ass_header = """[Script Info]
+Title: Story subtitles
+ScriptType: v4.00+
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+PlayResX: 1080
+PlayResY: 1920
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,DejaVu Sans,46,&H0000D7FF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,100,100,220,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+(work / "subtitles.ass").write_text(ass_header + "\\n".join(ass_events) + "\\n", encoding="utf-8")
+
+
 concat = work / "images.txt"
 with concat.open("w", encoding="utf-8") as fp:
     for i in range(1, 16):
@@ -71,7 +132,7 @@ cmd = [
     "-vf", "scale=1080:1920:force_original_aspect_ratio=increase,"
            "crop=1080:1920,setsar=1,"
            "zoompan=z='min(zoom+0.00012,1.06)':d=1:s=1080x1920:fps=30,"
-           "subtitles=work/subtitles.srt:force_style='FontName=DejaVu Sans,FontSize=18,Bold=1,Outline=1,Shadow=0,Alignment=2,MarginL=90,MarginR=90,MarginV=150,WrapStyle=2'",
+           "subtitles=work/subtitles.ass",
     "-r", "30", "-t", "60", "-c:v", "libx264", "-preset", "veryfast",
     "-crf", "23", "-pix_fmt", "yuv420p", "-af", "apad,atrim=duration=60",
     "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
