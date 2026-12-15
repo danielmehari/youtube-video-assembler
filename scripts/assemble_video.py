@@ -91,14 +91,30 @@ total_duration = sum(scene_durations)
 if total_duration < 10 or total_duration > 120:
     raise RuntimeError(f"Unexpected total narration duration: {total_duration:.2f}s")
 
-# Join the individual scene narrations without speeding up the voice.
-voice_list = work / "voice_segments.txt"
+# Normalize every narration segment to the same PCM format before joining.
+# Tiny edge fades prevent clicks/static-like bursts at scene boundaries without
+# changing the segment durations or the subtitle timing.
+normalized_dir = work / "normalized_voice"
+normalized_dir.mkdir(exist_ok=True)
+voice_list = work / "voice_segments_normalized.txt"
 with voice_list.open("w", encoding="utf-8") as fp:
-    for i in range(1, scene_count + 1):
-        fp.write(f"file '{(work / f'scene_{i:02d}.wav').resolve().as_posix()}'\n")
+    for i, duration in enumerate(scene_durations, start=1):
+        source = work / f"scene_{i:02d}.wav"
+        normalized = normalized_dir / f"scene_{i:02d}.wav"
+        edge_fade = min(0.02, duration / 10.0)
+        edge_fade_out_start = max(0.0, duration - edge_fade)
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(source),
+            "-af",
+            f"aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,"
+            f"afade=t=in:st=0:d={edge_fade:.6f},"
+            f"afade=t=out:st={edge_fade_out_start:.6f}:d={edge_fade:.6f}",
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(normalized)
+        ], check=True)
+        fp.write(f"file '{normalized.resolve().as_posix()}'\n")
 subprocess.run([
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
-    "-c:a", "pcm_s16le", str(work / "narration.wav")
+    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(work / "narration.wav")
 ], check=True)
 
 # Build subtitle cues from the same narration_line and exact measured scene durations.
