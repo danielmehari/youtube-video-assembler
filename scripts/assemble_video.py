@@ -64,7 +64,7 @@ with concat.open("w", encoding="utf-8") as fp:
         fp.write(f"file '{(work / f'scene_{i:02d}.png').resolve().as_posix()}'\nduration 4\n")
     fp.write(f"file '{(work / 'scene_15.png').resolve().as_posix()}'\n")
 
-output = work / f"{episode_id}_final.mp4"
+output = work / f"{episode_id}_final_revised.mp4"
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(concat),
     "-i", str(work / "narration.wav"),
@@ -82,7 +82,7 @@ subprocess.run(cmd, check=True)
 folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
 boundary = "chatgpt_" + uuid.uuid4().hex
 metadata = json.dumps({
-    "name": f"{episode_id}_final.mp4",
+    "name": f"{episode_id}_final_revised.mp4",
     "mimeType": "video/mp4",
     "parents": [folder_id],
 }).encode("utf-8")
