@@ -269,7 +269,7 @@ with clips_list.open("w", encoding="utf-8") as fp:
             "-crf", "23", "-pix_fmt", "yuv420p", str(clip)
         ]
         subprocess.run(clip_cmd, check=True)
-        fp.write(f"file '{clip.resolve().as_posix()}'\\n")
+        fp.write(f"file '{clip.resolve().as_posix()}'\n")
 
 fade_duration = min(4.0, total_duration)
 fade_start = max(0.0, total_duration - fade_duration)
