@@ -1,5 +1,5 @@
 name: Gram Caption Style Test
-# Re-run to verify the Gram active-word size treatment.
+# Re-run to verify revealed words remain enlarged.
 
 on:
   push:
