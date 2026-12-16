@@ -25,7 +25,7 @@ jobs:
       - name: Install FFmpeg, subtitle fonts, and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter
           python -m pip install --upgrade pip
           python -m pip install requests
       - name: Download Drive assets, render MP4, and upload to Drive
