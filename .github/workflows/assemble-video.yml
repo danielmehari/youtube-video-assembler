@@ -31,11 +31,19 @@ jobs:
       - name: Install FFmpeg, subtitle fonts, and Python dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter curl
+          sudo mkdir -p /usr/local/share/fonts/custom
+          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf" -o /usr/local/share/fonts/custom/Poppins-ExtraBold.ttf
+          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay[wght].ttf" -o /usr/local/share/fonts/custom/PlayfairDisplay.ttf
+          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf" -o /usr/local/share/fonts/custom/Anton-Regular.ttf
+          sudo fc-cache -f
           python -m pip install --upgrade pip
           python -m pip install requests
           fc-match "Inter Black"
           fc-match "Inter"
+          fc-match "Poppins ExtraBold"
+          fc-match "Playfair Display"
+          fc-match "Anton"
       - name: Download Drive assets, render MP4, and upload to Drive
         env:
           ASSETS_MANIFEST: >-
