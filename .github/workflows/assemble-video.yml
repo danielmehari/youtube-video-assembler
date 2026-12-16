@@ -1,10 +1,14 @@
-name: Assemble YouTube Short
+name: Gram Caption Style Test
 
 on:
+  push:
+    branches: [gram-style-test]
+    paths:
+      - ".github/workflows/assemble-video.yml"
   workflow_dispatch:
     inputs:
       assets_manifest:
-        description: "JSON manifest containing Google Drive file IDs (passed automatically)"
+        description: "JSON manifest containing Google Drive file IDs"
         required: true
         type: string
 
@@ -28,9 +32,12 @@ jobs:
           sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter
           python -m pip install --upgrade pip
           python -m pip install requests
+          fc-match "Inter Black"
+          fc-match "Inter"
       - name: Download Drive assets, render MP4, and upload to Drive
         env:
-          ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
+          ASSETS_MANIFEST: >-
+            ${{ github.event_name == 'workflow_dispatch' && inputs.assets_manifest || '{"episode_id":"YT-1797321197957","scene_count":10,"category":"emotional","subtitle_bold":true,"files":{"story.json":"1zg-RQrcP4S-brXXcn-yydNCxwLdag2U0","YT-1797321197957_1.png":"1prYFiYamqhGHqStwGLll0kRR9BXB6w-R","YT-1797321197957_2.png":"1k5O1GOZZpZ7dVt5LYMZtO6WOVsH4D8K8","YT-1797321197957_3.png":"1g3-ZKbxJvdFXFlfrnQ-HXtBeGqFUE0aI","YT-1797321197957_4.png":"1uSh07Ogvij2FWEGGcwNoGpj0jNn3tElh","YT-1797321197957_5.png":"1hJZA365Ap7VJ28IwCmNIeDRISq1Vx_W4","YT-1797321197957_6.png":"15nzyBELv7OCkLAF4ljFlb6tecMbE-8K4","YT-1797321197957_7.png":"1v-fk7VZ2_uHGMFtNQ3GTqVp8W5AQtjk4","YT-1797321197957_8.png":"1B6qGn81Crtw_3YLOr2wbPad0ayDZHDSr","YT-1797321197957_9.png":"1yzARNXivgwDubycOy8faJjkVfLDH7vmQ","YT-1797321197957_10.png":"16Dp1NIhoK46iRjIWCM0cm2NIOFFSSoE9","scene_1.wav":"1-q6upiUDVJ3gTgZcJcUx1WuN8Js45LlQ","scene_2.wav":"1Nsaj3V0QQ7kOZmJY164mMwqF0dyjczhw","scene_3.wav":"1ElLRadPCtdeDLcaMQgQXFel7ec2XtWPj","scene_4.wav":"19ETt-U4wvoBNF7xHjf5omKKFz0vrVKv0","scene_5.wav":"1xVKsXPT3Od6n4W46nyyw5LQciOVOleOO","scene_6.wav":"1Iv0iD4yp6OguvXSE58tDIYVUZHg73pn8","scene_7.wav":"1x4gho4KgOE1YCvYN30xYJuBX3Lm3urvO","scene_8.wav":"1BRBiPYiQiCq8Z5EkNBn1YJ1-ISlSYMj9","scene_9.wav":"11IOgQ4Vyqj4wy9O_rGXJP0nLJKP_W_LM","scene_10.wav":"1vsP-vdYVmgDWy5OVqK8DK0EuycNDP-Lr"}}' }}
           OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
@@ -40,7 +47,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ fromJSON(inputs.assets_manifest).episode_id }}-final-video
+          name: YT-1797321197957-gram-style-test
           path: work/*_final*.mp4
           if-no-files-found: error
           retention-days: 7
