@@ -1,5 +1,5 @@
 name: Gram Caption Style Test
-# Re-run to verify revealed words remain enlarged.
+# Re-run to verify only the current spoken word is enlarged.
 
 on:
   push:
