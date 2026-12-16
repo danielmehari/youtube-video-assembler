@@ -355,3 +355,5 @@ print(json.dumps({
 }))
 
 # Gram caption renderer deployed; this push also starts the cloud render.
+
+# Trigger cloud caption render test.
