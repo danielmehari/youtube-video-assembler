@@ -259,12 +259,14 @@ for block in blocks:
                 rendered_words = []
                 for word in line:
                     safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                    if word_offset <= active_index:
-                        # Once a word has appeared at the large size, keep it large
-                        # and fully visible for the rest of this four-word caption.
-                        tag = rf"{{\fs{active_size}\alpha&H00&}}"
+                    if word_offset < active_index:
+                        # Previously revealed words remain visible at the small size.
+                        tag = rf"{{\fs{small_size}\alpha&H00&}}"
+                    elif word_offset == active_index:
+                        # Only the word currently being spoken is enlarged.
+                        tag = rf"{{\fs{active_size}\alpha&HFF&\t(0,{this_fade},\alpha&H00&)}}"
                     else:
-                        # Future words stay small and invisible until their turn.
+                        # Future words stay small and hidden until their turn.
                         tag = rf"{{\fs{small_size}\alpha&HFF&}}"
                     rendered_words.append(tag + safe_word)
                     word_offset += 1
