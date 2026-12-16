@@ -6,6 +6,7 @@ import uuid
 import math
 import wave
 import struct
+import re
 from pathlib import Path
 
 
@@ -16,33 +17,28 @@ scene_count = int(manifest.get("scene_count", 15))
 if scene_count < 1 or scene_count > 15:
     raise RuntimeError(f"scene_count must be between 1 and 15; got {scene_count}")
 work = Path("work")
-work.mkdir(exist_ok=True)
+work.mkdir(exist_# Support both legacy per-scene audio and the current single-track manifest.
+image_keys = [f"{episode_id}_{i}.png" for i in range(1, scene_count + 1)]
+missing_images = [key for key in image_keys if key not in assets]
+if missing_images:
+    raise RuntimeError(f"Missing scene image file IDs in manifest: {missing_images}")
 
-required = ["story.json"] + [f"{episode_id}_{i}.png" for i in range(1, scene_count + 1)] + [f"scene_{i}.wav" for i in range(1, scene_count + 1)]
-missing = [name for name in required if name not in assets]
-if missing:
-    raise RuntimeError(f"Missing Drive file IDs in manifest: {missing}")
+legacy_audio = "story.json" in assets and all(f"scene_{i}.wav" in assets for i in range(1, scene_count + 1))
+flat_audio = "narration.wav" in assets and "subtitles.srt" in assets
+if not legacy_audio and not flat_audio:
+    raise RuntimeError("Manifest needs either story.json + scene_N.wav files or narration.wav + subtitles.srt.")
 
-# Authenticate as the user's Google account for both downloads and upload.
 oauth_client_id = os.environ["GOOGLE_CLIENT_ID"]
 oauth_client_secret = os.environ["GOOGLE_CLIENT_SECRET"]
 oauth_refresh_token = os.environ["GOOGLE_REFRESH_TOKEN"]
-
 token_response = requests.post(
     "https://oauth2.googleapis.com/token",
-    data={
-        "client_id": oauth_client_id,
-        "client_secret": oauth_client_secret,
-        "refresh_token": oauth_refresh_token,
-        "grant_type": "refresh_token",
-    },
+    data={"client_id": oauth_client_id, "client_secret": oauth_client_secret,
+          "refresh_token": oauth_refresh_token, "grant_type": "refresh_token"},
     timeout=60,
 )
 if not token_response.ok:
-    raise RuntimeError(
-        f"Google OAuth token refresh failed: HTTP {token_response.status_code}: "
-        f"{token_response.text}"
-    )
+    raise RuntimeError(f"Google OAuth token refresh failed: HTTP {token_response.status_code}: {token_response.text}")
 user_access_token = token_response.json()["access_token"]
 session = requests.Session()
 session.headers.update({"Authorization": f"Bearer {user_access_token}"})
@@ -51,24 +47,9 @@ def download_drive_file(file_id, destination):
     url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&supportsAllDrives=true"
     response = session.get(url, timeout=180)
     if response.status_code == 404:
-        raise RuntimeError(
-            f"Google Drive returned 404 for file ID {file_id}. "
-            "Check that the service account has access to this file or its parent folder. "
-            "If the file is in a Shared Drive, supportsAllDrives is enabled in this request."
-        )
+        raise RuntimeError(f"Google Drive returned 404 for file ID {file_id}. Check account access.")
     response.raise_for_status()
     Path(destination).write_bytes(response.content)
-
-for i in range(1, scene_count + 1):
-    download_drive_file(assets[f"{episode_id}_{i}.png"], work / f"scene_{i:02d}.png")
-    download_drive_file(assets[f"scene_{i}.wav"], work / f"scene_{i:02d}.wav")
-download_drive_file(assets["story.json"], work / "story.json")
-
-story = json.loads((work / "story.json").read_text(encoding="utf-8"))
-scenes = story.get("scenes", [])
-if len(scenes) < scene_count:
-    raise RuntimeError(f"Expected at least {scene_count} story scenes; received {len(scenes)}")
-scenes = scenes[:scene_count]
 
 def probe_duration(path):
     result = subprocess.run(
@@ -81,60 +62,94 @@ def probe_duration(path):
         raise RuntimeError(f"Invalid audio duration for {path}")
     return duration
 
-scene_durations = []
-for i, scene in enumerate(scenes, start=1):
-    if not str(scene.get("narration_line", "")).strip():
-        raise RuntimeError(f"Scene {i} has no narration_line")
-    scene_durations.append(probe_duration(work / f"scene_{i:02d}.wav"))
+def srt_time_to_seconds(value):
+    hours, minutes, remainder = value.replace(",", ".").split(":")
+    return int(hours) * 3600 + int(minutes) * 60 + float(remainder)
 
-total_duration = sum(scene_durations)
-if total_duration < 10 or total_duration > 120:
-    raise RuntimeError(f"Unexpected total narration duration: {total_duration:.2f}s")
+def parse_srt_cues(path):
+    raw = Path(path).read_text(encoding="utf-8-sig")
+    cues = []
+    for part in re.split(r"\\n\\s*\\n", raw.strip()):
+        lines = part.splitlines()
+        timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
+        if timing_index is None:
+            continue
+        left, right = [x.strip() for x in lines[timing_index].split("-->")]
+        caption = " ".join(lines[timing_index + 1:]).strip()
+        if caption:
+            cues.append((srt_time_to_seconds(left), srt_time_to_seconds(right), caption))
+    return cues
 
-# Normalize every narration segment to the same PCM format before joining.
-# Tiny edge fades prevent clicks/static-like bursts at scene boundaries without
-# changing the segment durations or the subtitle timing.
-normalized_dir = work / "normalized_voice"
-normalized_dir.mkdir(exist_ok=True)
-voice_list = work / "voice_segments_normalized.txt"
-with voice_list.open("w", encoding="utf-8") as fp:
-    for i, duration in enumerate(scene_durations, start=1):
-        source = work / f"scene_{i:02d}.wav"
-        normalized = normalized_dir / f"scene_{i:02d}.wav"
-        edge_fade = min(0.02, duration / 10.0)
-        edge_fade_out_start = max(0.0, duration - edge_fade)
-        subprocess.run([
-            "ffmpeg", "-y", "-i", str(source),
-            "-af",
-            f"aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,"
-            f"afade=t=in:st=0:d={edge_fade:.6f},"
-            f"afade=t=out:st={edge_fade_out_start:.6f}:d={edge_fade:.6f}",
-            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(normalized)
-        ], check=True)
-        fp.write(f"file '{normalized.resolve().as_posix()}'\n")
-subprocess.run([
-    "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
-    "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(work / "narration.wav")
-], check=True)
+for i, key in enumerate(image_keys, start=1):
+    download_drive_file(assets[key], work / f"scene_{i:02d}.png")
 
-# Build subtitle cues from the same narration_line and exact measured scene durations.
-def srt_time(seconds):
-    ms = round(seconds * 1000)
-    hh = ms // 3600000
-    mm = (ms // 60000) % 60
-    ss = (ms // 1000) % 60
-    mmm = ms % 1000
-    return f"{hh:02d}:{mm:02d}:{ss:02d},{mmm:03d}"
+if flat_audio:
+    download_drive_file(assets["narration.wav"], work / "narration.wav")
+    download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
+    cues = parse_srt_cues(work / "subtitles.srt")
+    if len(cues) != scene_count:
+        raise RuntimeError(f"Expected {scene_count} subtitle cues (one per scene); received {len(cues)}")
+    total_duration = probe_duration(work / "narration.wav")
+    scene_durations = [end - start for start, end, _ in cues]
+    if any(start < 0 or end <= start for start, end, _ in cues):
+        raise RuntimeError("Invalid subtitle cue timing.")
+    scene_durations[-1] = total_duration - sum(scene_durations[:-1])
+    if scene_durations[-1] <= 0:
+        raise RuntimeError("Subtitle timings exceed the narration duration.")
+    normalized = work / "narration_normalized.wav"
+    subprocess.run([
+        "ffmpeg", "-y", "-i", str(work / "narration.wav"),
+        "-af", "aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo",
+        "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(normalized)
+    ], check=True)
+    normalized.replace(work / "narration.wav")
+else:
+    for i in range(1, scene_count + 1):
+        download_drive_file(assets[f"scene_{i}.wav"], work / f"scene_{i:02d}.wav")
+    download_drive_file(assets["story.json"], work / "story.json")
+    story = json.loads((work / "story.json").read_text(encoding="utf-8"))
+    scenes = story.get("scenes", [])[:scene_count]
+    if len(scenes) < scene_count:
+        raise RuntimeError(f"Expected at least {scene_count} story scenes; received {len(scenes)}")
+    scene_durations = []
+    for i, scene in enumerate(scenes, start=1):
+        if not str(scene.get("narration_line", "")).strip():
+            raise RuntimeError(f"Scene {i} has no narration_line")
+        scene_durations.append(probe_duration(work / f"scene_{i:02d}.wav"))
+    total_duration = sum(scene_durations)
+    if total_duration < 10 or total_duration > 120:
+        raise RuntimeError(f"Unexpected total narration duration: {total_duration:.2f}s")
+    normalized_dir = work / "normalized_voice"
+    normalized_dir.mkdir(exist_ok=True)
+    voice_list = work / "voice_segments_normalized.txt"
+    with voice_list.open("w", encoding="utf-8") as fp:
+        for i, duration in enumerate(scene_durations, start=1):
+            source = work / f"scene_{i:02d}.wav"
+            normalized = normalized_dir / f"scene_{i:02d}.wav"
+            fade = min(0.02, duration / 10.0)
+            fade_out_start = max(0.0, duration - fade)
+            subprocess.run([
+                "ffmpeg", "-y", "-i", str(source), "-af",
+                f"aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,afade=t=in:st=0:d={fade:.6f},afade=t=out:st={fade_out_start:.6f}:d={fade:.6f}",
+                "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(normalized)
+            ], check=True)
+            fp.write(f"file '{normalized.resolve().as_posix()}'\\n")
+    subprocess.run([
+        "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
+        "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(work / "narration.wav")
+    ], check=True)
+    def srt_time(seconds):
+        ms = round(seconds * 1000)
+        return f"{ms // 3600000:02d}:{(ms // 60000) % 60:02d}:{(ms // 1000) % 60:02d},{ms % 1000:03d}"
+    subtitle_blocks = []
+    cursor = 0.0
+    for i, (scene, duration) in enumerate(zip(scenes, scene_durations), start=1):
+        caption = str(scene["narration_line"]).strip()
+        subtitle_blocks.append(f"{i}\\n{srt_time(cursor)} --> {srt_time(cursor + duration)}\\n{caption}")
+        cursor += duration
+    (work / "subtitles.srt").write_text("\\n\\n".join(subtitle_blocks) + "\\n", encoding="utf-8")
 
-subtitle_blocks = []
-cursor = 0.0
-for i, (scene, duration) in enumerate(zip(scenes, scene_durations), start=1):
-    caption = str(scene["narration_line"]).strip()
-    subtitle_blocks.append(
-        f"{i}\n{srt_time(cursor)} --> {srt_time(cursor + duration)}\n{caption}"
-    )
-    cursor += duration
-(work / "subtitles.srt").write_text("\n\n".join(subtitle_blocks) + "\n", encoding="utf-8")
+"utf-8")
 
 # Compose an original, royalty-free 60-second instrumental bed locally.
 # Soft pads + gentle piano-like plucks; darker harmony for crime/mystery stories.
