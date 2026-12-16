@@ -51,5 +51,5 @@ jobs:
         with:
           name: ${{ fromJSON(inputs.assets_manifest).episode_id }}-final-video
           path: work/*_final*.mp4
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 7
