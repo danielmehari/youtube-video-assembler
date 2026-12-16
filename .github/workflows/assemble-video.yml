@@ -6,6 +6,7 @@ on:
     branches: [gram-style-test]
     paths:
       - ".github/workflows/assemble-video.yml"
+      - "scripts/assemble_video.py"
   workflow_dispatch:
     inputs:
       assets_manifest:
