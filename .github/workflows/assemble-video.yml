@@ -1,4 +1,5 @@
 name: Gram Caption Style Test
+# Re-run to verify the Gram active-word size treatment.
 
 on:
   push:
