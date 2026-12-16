@@ -182,9 +182,9 @@ def make_background_music(path, category, duration, sample_rate=22050):
 make_background_music(work / "background_music.wav", manifest.get("category", "general"), duration=total_duration)
 
 
-# Convert scene-level captions into the Revid Gram-style ASS animation.
-# Gram preset: Inter Black 900, 38 px, white uppercase, Gram-like shadow,
-# bottom-center placement, four words per caption, progressive Word Fade.
+# Recreate the verified Revid Gram caption settings in ASS.
+# Note: FFmpeg cannot load Revid's proprietary renderer; Gram Shadow is approximated
+# with a crisp dark outline + drop shadow, while Word Fade is implemented per word.
 import re
 
 def srt_time_to_seconds(value):
@@ -200,9 +200,20 @@ def ass_time(seconds):
     cc = centiseconds % 100
     return f"{hh}:{mm:02d}:{ss:02d}.{cc:02d}"
 
+# AB controls font weight only: ON selects Inter Black (900), OFF selects Inter Regular.
+subtitle_bold_value = manifest.get("subtitle_bold", True)
+if isinstance(subtitle_bold_value, str):
+    subtitle_bold = subtitle_bold_value.strip().lower() in ("1", "true", "yes", "on")
+else:
+    subtitle_bold = bool(subtitle_bold_value)
+
+ass_font = "Inter Black" if subtitle_bold else "Inter"
+ass_style_bold = 0
+
 srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
 blocks = re.split(r"\n\s*\n", srt_text.strip())
 ass_events = []
+
 for block in blocks:
     lines = block.splitlines()
     if len(lines) < 3 or "-->" not in lines[1]:
@@ -210,13 +221,12 @@ for block in blocks:
     start_text, end_text = [part.strip() for part in lines[1].split("-->")]
     cue_start = srt_time_to_seconds(start_text)
     cue_end = srt_time_to_seconds(end_text)
-    raw_caption = " ".join(lines[2:]).replace(r"\N", " ").strip()
+    raw_caption = " ".join(lines[2:]).strip()
     words = raw_caption.upper().split()
     if not words:
         continue
 
-    # Revid Gram uses four words per caption. Divide each narration cue into
-    # groups of four and distribute each group over the original cue duration.
+    # Four words per caption; line breaks are two words each.
     cue_duration = max(0.05, cue_end - cue_start)
     groups = [words[i:i + 4] for i in range(0, len(words), 4)]
     group_duration = cue_duration / len(groups)
@@ -224,46 +234,38 @@ for block in blocks:
     for group_index, group in enumerate(groups):
         group_start = cue_start + group_index * group_duration
         group_end = cue_end if group_index == len(groups) - 1 else cue_start + (group_index + 1) * group_duration
+        group_ms = max(1, round((group_end - group_start) * 1000))
+        word_count = len(group)
+        fade_ms = min(220, max(120, round((group_ms / word_count) * 0.45)))
 
-        # Two balanced lines (two words each) retain readability at 9:16.
+        # Explicit line positions reproduce the Gram 1.3 line-height at 38 px:
+        # 49 px baseline separation. The 600 px block is horizontally centered;
+        # text itself is left-aligned, matching the Revid timeline snapshot.
         line_words = [group[:2], group[2:]]
         line_words = [line for line in line_words if line]
-        word_count = len(group)
-        word_slot_ms = max(1, round((group_end - group_start) * 1000 / word_count))
-        fade_ms = min(220, max(120, round(word_slot_ms * 0.45)))
-        fade_lines = []
         word_index = 0
-        for line in line_words:
+        for line_index, line in enumerate(line_words):
+            y = 1611 if len(line_words) == 2 and line_index == 0 else 1660
             rendered_words = []
             for word in line:
                 offset_ms = min(
-                    max(0, round(word_index * (group_end - group_start) * 1000 / word_count)),
-                    max(0, round((group_end - group_start) * 1000) - fade_ms)
+                    round(word_index * group_ms / word_count),
+                    max(0, group_ms - fade_ms)
                 )
                 safe_word = word.replace("{", r"\{").replace("}", r"\}")
                 rendered_words.append(
                     rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}"
                 )
                 word_index += 1
-            fade_lines.append(" ".join(rendered_words))
 
-        ass_events.append(
-            f"Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,"
-            + r"\N".join(fade_lines)
-        )
+            position_tag = rf"{{\an1\pos(240,{y})}}"
+            ass_events.append(
+                f"Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,"
+                + position_tag + " ".join(rendered_words)
+            )
 
-# AB is the bold-weight toggle: enabled = heavy text; disabled = regular text.
-subtitle_bold_value = manifest.get("subtitle_bold", True)
-if isinstance(subtitle_bold_value, str):
-    subtitle_bold = subtitle_bold_value.strip().lower() in ("1", "true", "yes", "on")
-else:
-    subtitle_bold = bool(subtitle_bold_value)
-ass_bold = -1 if subtitle_bold else 0
-
-ass_font = "Inter Black" if subtitle_bold else "Inter"
-ass_style_bold = 0
 ass_header = f"""[Script Info]
-Title: Revid Gram caption style
+Title: Revid Gram caption style recreation
 ScriptType: v4.00+
 WrapStyle: 2
 ScaledBorderAndShadow: yes
@@ -272,7 +274,7 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{ass_font},38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_style_bold},0,0,0,100,100,0,0,1,1,3,2,110,110,260,1
+Style: Default,{ass_font},38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_style_bold},0,0,0,100,100,0,0,1,1,3,1,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
