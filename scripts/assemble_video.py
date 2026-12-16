@@ -252,8 +252,8 @@ for block in blocks:
         line_tokens = []
         for word in line.split():
             offset_ms = min(max(0, round(word_index * cue_duration * 1000 / word_count)), max(0, round(cue_duration * 1000) - fade_ms))
-            safe_word = word.replace("{", r"\\{").replace("}", r"\\}")
-            line_tokens.append(f"{{\\\\alpha&HFF&\\\\t({offset_ms},{offset_ms + fade_ms},\\\\alpha&H00&)}}{safe_word}")
+            safe_word = word.replace("{", r"\{").replace("}", r"\}")
+            line_tokens.append(rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}")
             word_index += 1
         fade_words.append(" ".join(line_tokens))
     karaoke_lines = fade_words
