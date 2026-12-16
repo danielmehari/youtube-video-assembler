@@ -203,11 +203,11 @@ make_background_music(work / "background_music.wav", manifest.get("category", "g
 # Select a caption profile from the story category. A manifest can optionally
 # override this with caption_profile: animal | emotional | crime | gta6 | gram.
 caption_profiles = {
-    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 54},
-    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
-    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 54},
-    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 56},
-    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
+    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 48, "active_size": 60},
+    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 48, "active_size": 60},
+    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 48, "active_size": 60},
+    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 48, "active_size": 62},
+    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 48, "active_size": 60},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
