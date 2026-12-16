@@ -200,14 +200,32 @@ def ass_time(seconds):
     cc = centiseconds % 100
     return f"{hh}:{mm:02d}:{ss:02d}.{cc:02d}"
 
-# AB controls font weight only: ON selects Inter Black (900), OFF selects Inter Regular.
-subtitle_bold_value = manifest.get("subtitle_bold", True)
-if isinstance(subtitle_bold_value, str):
-    subtitle_bold = subtitle_bold_value.strip().lower() in ("1", "true", "yes", "on")
-else:
-    subtitle_bold = bool(subtitle_bold_value)
-
-ass_font = "Inter Black" if subtitle_bold else "Inter"
+# Select a caption profile from the story category. A manifest can optionally
+# override this with caption_profile: animal | emotional | crime | gta6 | gram.
+caption_profiles = {
+    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 38, "active_size": 62},
+    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 40, "active_size": 60},
+    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 38, "active_size": 62},
+    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 40, "active_size": 66},
+    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 38, "active_size": 62},
+}
+category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
+profile_key = str(manifest.get("caption_profile", "")).strip().lower()
+if not profile_key:
+    if "gta" in category or "gaming" in category:
+        profile_key = "gta6"
+    elif "crime" in category or "mystery" in category:
+        profile_key = "crime"
+    elif "emotional" in category:
+        profile_key = "emotional"
+    elif "animal" in category:
+        profile_key = "animal"
+    else:
+        profile_key = "gram"
+if profile_key not in caption_profiles:
+    raise RuntimeError(f"Unknown caption_profile '{profile_key}'. Choose one of: {', '.join(caption_profiles)}")
+caption_profile = caption_profiles[profile_key]
+ass_font = caption_profile["font"]
 ass_style_bold = 0
 
 srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
@@ -237,8 +255,8 @@ for block in blocks:
         word_count = len(group)
 
         # Keep the chosen keyword emphasized throughout; all other words stay small.
-        small_size = 38
-        active_size = 62
+        small_size = caption_profile["small_size"]
+        active_size = caption_profile["active_size"]
         stop_words = {'A','AN','AND','ARE','AS','AT','BE','BY','FOR','FROM','HE','HER','HIS','IN','INTO','IS','IT','ITS','OF','ON','OR','SHE','THE','THEIR','THEM','THEN','THEY','THIS','TO','WAS','WE','WERE','WITH'}
         choices = [(i, w.strip('.,!?;:')) for i, w in enumerate(group) if w.strip('.,!?;:').upper() not in stop_words]
         emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(group)-1
@@ -264,16 +282,28 @@ for block in blocks:
                         continue
                     safe_word = word.replace('{', r'\{').replace('}', r'\}')
                     size = active_size if global_index == emphasis_index else small_size
+                    color = caption_profile["highlight"] if global_index == emphasis_index else "&H00FFFFFF"
                     if global_index == reveal_index:
-                        style = r'{\fs' + str(size) + r'\bord2\shad3\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                        animation = caption_profile["animation"]
+                        if animation == "bounce":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx88\fscy88'
+                                     + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
+                        elif animation == "pop":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx125\fscy125'
+                                     + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
+                        elif animation == "reveal":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&'
+                                     + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
+                        else:
+                            style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
                     else:
-                        style = r'{\fs' + str(size) + r'\bord2\shad3\alpha&H00&}'
+                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&H00&\fscx100\fscy100}'
                     rendered.append(style + safe_word)
                 if rendered:
                     pos = r'{\an1\pos(240,' + str(y) + r')}'
                     ass_events.append(f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
 ass_header = f"""[Script Info]
-Title: Revid Gram caption style recreation
+Title: Story-aware caption profile renderer
 ScriptType: v4.00+
 WrapStyle: 2
 ScaledBorderAndShadow: yes
