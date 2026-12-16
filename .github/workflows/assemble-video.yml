@@ -1,9 +1,6 @@
 name: Assemble YouTube Short
 
 on:
-  push:
-    paths:
-      - 'scripts/assemble_video.py'
   workflow_dispatch:
     inputs:
       assets_manifest:
