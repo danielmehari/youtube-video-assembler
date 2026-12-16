@@ -241,18 +241,22 @@ for block in blocks:
     words = [word for line in caption_lines for word in line.split()]
     if not words:
         continue
-    total_cs = max(len(words), round((end - start) * 100))
-    base, remainder = divmod(total_cs, len(words))
-    karaoke_lines = []
+    # Word Fade: reveal each word with a short opacity fade, keeping earlier words visible.
+    cue_duration = max(0.05, end - start)
+    word_count = len(words)
+    word_slot_ms = max(1, round(cue_duration * 1000 / word_count))
+    fade_ms = min(220, max(120, round(word_slot_ms * 0.45)))
+    fade_words = []
     word_index = 0
     for line in caption_lines:
         line_tokens = []
         for word in line.split():
-            duration = base + (1 if word_index < remainder else 0)
-            safe_word = word.replace("{", r"\{").replace("}", r"\}")
-            line_tokens.append(f"{{\\kf{duration}}}{safe_word}")
+            offset_ms = min(max(0, round(word_index * cue_duration * 1000 / word_count)), max(0, round(cue_duration * 1000) - fade_ms))
+            safe_word = word.replace("{", r"\\{").replace("}", r"\\}")
+            line_tokens.append(f"{{\\\\alpha&HFF&\\\\t({offset_ms},{offset_ms + fade_ms},\\\\alpha&H00&)}}{safe_word}")
             word_index += 1
-        karaoke_lines.append(" ".join(line_tokens))
+        fade_words.append(" ".join(line_tokens))
+    karaoke_lines = fade_words
     ass_events.append(
         f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
         + r"\N".join(karaoke_lines)
@@ -276,7 +280,7 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Inter,38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_bold},0,0,0,100,100,0,0,1,3,1,2,110,110,260,1
+Style: Default,Inter,38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_bold},0,0,0,100,100,0,0,1,1,3,2,110,110,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
