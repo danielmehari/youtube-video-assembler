@@ -238,45 +238,25 @@ for block in blocks:
         word_count = len(group)
         fade_ms = min(220, max(120, round((group_ms / word_count) * 0.45)))
 
-        # Gram's preview uses a live-word emphasis: completed words stay small,
-        # the word currently being spoken is enlarged, and future words remain hidden.
-        # Rebuild each word-state as its own short ASS event so the active word
-        # returns to the small size as soon as the next word begins.
+        # Static phrase caption with one persistent emphasized keyword.
         small_size = 38
-        active_size = 64
-        line_words = [group[:2], group[2:]]
-        line_words = [line for line in line_words if line]
-        for active_index in range(word_count):
-            start_ms = min(round(active_index * group_ms / word_count), group_ms - 1)
-            end_ms = min(round((active_index + 1) * group_ms / word_count), group_ms)
-            word_start = group_start + start_ms / 1000.0
-            word_end = group_start + max(start_ms + 1, end_ms) / 1000.0
-            this_fade = max(1, min(fade_ms, max(1, end_ms - start_ms)))
-            word_offset = 0
-
-            for line_index, line in enumerate(line_words):
-                y = 1585 if len(line_words) == 2 and line_index == 0 else 1660
-                rendered_words = []
-                for word in line:
-                    safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                    if word_offset < active_index:
-                        # Previously revealed words remain visible at the small size.
-                        tag = rf"{{\fs{small_size}\alpha&H00&}}"
-                    elif word_offset == active_index:
-                        # Only the word currently being spoken is enlarged.
-                        tag = rf"{{\fs{active_size}\alpha&HFF&\t(0,{this_fade},\alpha&H00&)}}"
-                    else:
-                        # Future words stay small and hidden until their turn.
-                        tag = rf"{{\fs{small_size}\alpha&HFF&}}"
-                    rendered_words.append(tag + safe_word)
-                    word_offset += 1
-
-                position_tag = rf"{{\an1\pos(240,{y})}}"
-                ass_events.append(
-                    f"Dialogue: 0,{ass_time(word_start)},{ass_time(word_end)},Default,,0,0,0,,"
-                    + position_tag + " ".join(rendered_words)
-                )
-
+        active_size = 62
+        stop_words = {'A','AN','AND','ARE','AS','AT','BE','BY','FOR','FROM','HE','HER','HIS','IN','INTO','IS','IT','ITS','OF','ON','OR','SHE','THE','THEIR','THEM','THEN','THEY','THIS','TO','WAS','WE','WERE','WITH'}
+        choices = [(i, w.strip('.,!?;:')) for i, w in enumerate(group) if w.strip('.,!?;:').upper() not in stop_words]
+        emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(group)-1
+        lines = [group[:2], group[2:]]
+        lines = [line for line in lines if line]
+        offset = 0
+        for line_index, line in enumerate(lines):
+            y = 1585 if len(lines) == 2 and line_index == 0 else 1660
+            rendered = []
+            for word in line:
+                safe_word = word.replace('{', r'\{').replace('}', r'\}')
+                size = active_size if offset == emphasis_index else small_size
+                rendered.append(r'{\fs' + str(size) + r'\bord2\shad3}' + safe_word)
+                offset += 1
+            pos = r'{\an1\pos(240,' + str(y) + r')\fad(140,120)}'
+            ass_events.append(f'Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
 ass_header = f"""[Script Info]
 Title: Revid Gram caption style recreation
 ScriptType: v4.00+
