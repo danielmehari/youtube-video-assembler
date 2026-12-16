@@ -258,7 +258,15 @@ for block in blocks:
         + r"\N".join(karaoke_lines)
     )
 
-ass_header = """[Script Info]
+# AB is the bold-weight toggle: enabled = heavy text; disabled = regular text.
+subtitle_bold_value = manifest.get("subtitle_bold", True)
+if isinstance(subtitle_bold_value, str):
+    subtitle_bold = subtitle_bold_value.strip().lower() in ("1", "true", "yes", "on")
+else:
+    subtitle_bold = bool(subtitle_bold_value)
+ass_bold = -1 if subtitle_bold else 0
+
+ass_header = f"""[Script Info]
 Title: Story subtitles
 ScriptType: v4.00+
 WrapStyle: 2
@@ -268,7 +276,7 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,DejaVu Sans,42,&H0000D7FF,&H00FFFFFF,&H00101010,&H80000000,-1,0,0,0,100,100,0,0,1,3,1,2,110,110,260,1
+Style: Default,Inter,38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_bold},0,0,0,100,100,0,0,1,3,1,2,110,110,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
