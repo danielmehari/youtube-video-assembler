@@ -87,15 +87,17 @@ if flat_audio:
     download_drive_file(assets["narration.wav"], work / "narration.wav")
     download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
     cues = parse_srt_cues(work / "subtitles.srt")
-    if len(cues) != scene_count:
-        raise RuntimeError(f"Expected {scene_count} subtitle cues (one per scene); received {len(cues)}")
-    total_duration = probe_duration(work / "narration.wav")
-    scene_durations = [end - start for start, end, _ in cues]
+    if not cues:
+        raise RuntimeError("The subtitles.srt file contains no valid subtitle cues.")
     if any(start < 0 or end <= start for start, end, _ in cues):
         raise RuntimeError("Invalid subtitle cue timing.")
+    total_duration = probe_duration(work / "narration.wav")
+    if total_duration < 10 or total_duration > 120:
+        raise RuntimeError(f"Unexpected narration duration: {total_duration:.2f}s")
+    # SRT cue count is independent of scene count; distribute the still images
+    # evenly over the narration while preserving the original subtitle timings.
+    scene_durations = [total_duration / scene_count] * scene_count
     scene_durations[-1] = total_duration - sum(scene_durations[:-1])
-    if scene_durations[-1] <= 0:
-        raise RuntimeError("Subtitle timings exceed the narration duration.")
     normalized = work / "narration_normalized.wav"
     subprocess.run([
         "ffmpeg", "-y", "-i", str(work / "narration.wav"),
