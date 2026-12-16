@@ -182,32 +182,32 @@ def make_background_music(path, category, duration, sample_rate=22050):
 make_background_music(work / "background_music.wav", manifest.get("category", "general"), duration=total_duration)
 
 
-# Recreate the verified Revid Gram caption settings in ASS.
-# Note: FFmpeg cannot load Revid's proprietary renderer; Gram Shadow is approximated
-# with a crisp dark outline + drop shadow, while Word Fade is implemented per word.
-import re
-
-def srt_time_to_seconds(value):
-    hh, mm, rest = value.split(":")
-    ss, ms = rest.split(",")
-    return int(hh) * 3600 + int(mm) * 60 + int(ss) + int(ms) / 1000
-
-def ass_time(seconds):
-    centiseconds = max(0, round(seconds * 100))
-    hh = centiseconds // 360000
-    mm = (centiseconds // 6000) % 60
-    ss = (centiseconds // 100) % 60
-    cc = centiseconds % 100
-    return f"{hh}:{mm:02d}:{ss:02d}.{cc:02d}"
-
-# AB controls font weight only: ON selects Inter Black (900), OFF selects Inter Regular.
-subtitle_bold_value = manifest.get("subtitle_bold", True)
-if isinstance(subtitle_bold_value, str):
-    subtitle_bold = subtitle_bold_value.strip().lower() in ("1", "true", "yes", "on")
-else:
-    subtitle_bold = bool(subtitle_bold_value)
-
-ass_font = "Inter Black" if subtitle_bold else "Inter"
+# Select a caption profile from the story category. A manifest can optionally
+# override this with caption_profile: animal | emotional | crime | gta6 | gram.
+caption_profiles = {
+    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 54},
+    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
+    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 54},
+    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 56},
+    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
+}
+category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
+profile_key = str(manifest.get("caption_profile", "")).strip().lower()
+if not profile_key:
+    if "gta" in category or "gaming" in category:
+        profile_key = "gta6"
+    elif "crime" in category or "mystery" in category:
+        profile_key = "crime"
+    elif "emotional" in category:
+        profile_key = "emotional"
+    elif "animal" in category:
+        profile_key = "animal"
+    else:
+        profile_key = "gram"
+if profile_key not in caption_profiles:
+    raise RuntimeError(f"Unknown caption_profile '{profile_key}'. Choose one of: {', '.join(caption_profiles)}")
+caption_profile = caption_profiles[profile_key]
+ass_font = caption_profile["font"]
 ass_style_bold = 0
 
 srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
@@ -226,7 +226,7 @@ for block in blocks:
     if not words:
         continue
 
-    # Four words per caption; line breaks are two words each.
+    # Four words per caption; reveal one word at a time with a soft fade.
     cue_duration = max(0.05, cue_end - cue_start)
     groups = [words[i:i + 4] for i in range(0, len(words), 4)]
     group_duration = cue_duration / len(groups)
@@ -234,38 +234,58 @@ for block in blocks:
     for group_index, group in enumerate(groups):
         group_start = cue_start + group_index * group_duration
         group_end = cue_end if group_index == len(groups) - 1 else cue_start + (group_index + 1) * group_duration
-        group_ms = max(1, round((group_end - group_start) * 1000))
         word_count = len(group)
-        fade_ms = min(220, max(120, round((group_ms / word_count) * 0.45)))
 
-        # Explicit line positions reproduce the Gram 1.3 line-height at 38 px:
-        # 49 px baseline separation. The 600 px block is horizontally centered;
-        # text itself is left-aligned, matching the Revid timeline snapshot.
-        line_words = [group[:2], group[2:]]
-        line_words = [line for line in line_words if line]
-        word_index = 0
-        for line_index, line in enumerate(line_words):
-            y = 1611 if len(line_words) == 2 and line_index == 0 else 1660
-            rendered_words = []
-            for word in line:
-                offset_ms = min(
-                    round(word_index * group_ms / word_count),
-                    max(0, group_ms - fade_ms)
-                )
-                safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                rendered_words.append(
-                    rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}"
-                )
-                word_index += 1
+        # Keep the chosen keyword emphasized throughout; all other words stay small.
+        small_size = caption_profile["small_size"]
+        active_size = caption_profile["active_size"]
+        stop_words = {'A','AN','AND','ARE','AS','AT','BE','BY','FOR','FROM','HE','HER','HIS','IN','INTO','IS','IT','ITS','OF','ON','OR','SHE','THE','THEIR','THEM','THEN','THEY','THIS','TO','WAS','WE','WERE','WITH'}
+        choices = [(i, w.strip('.,!?;:')) for i, w in enumerate(group) if w.strip('.,!?;:').upper() not in stop_words]
+        emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(group)-1
+        lines = [group[:2], group[2:]]
+        lines = [line for line in lines if line]
 
-            position_tag = rf"{{\an1\pos(240,{y})}}"
-            ass_events.append(
-                f"Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,"
-                + position_tag + " ".join(rendered_words)
-            )
-
+        # Each stage replaces the previous stage: earlier words remain visible,
+        # while only the newly arriving word fades from transparent to opaque.
+        for reveal_index in range(word_count):
+            stage_start = group_start + (group_end - group_start) * reveal_index / word_count
+            stage_end = group_start + (group_end - group_start) * (reveal_index + 1) / word_count
+            if reveal_index == word_count - 1:
+                stage_end = group_end
+            fade_ms = min(180, max(90, round((stage_end - stage_start) * 650)))
+            offset = 0
+            for line_index, line in enumerate(lines):
+                y = 1585 if len(lines) == 2 and line_index == 0 else 1660
+                rendered = []
+                for word in line:
+                    global_index = offset
+                    offset += 1
+                    if global_index > reveal_index:
+                        continue
+                    safe_word = word.replace('{', r'\{').replace('}', r'\}')
+                    size = active_size if global_index == emphasis_index else small_size
+                    color = caption_profile["highlight"] if global_index == emphasis_index else "&H00FFFFFF"
+                    if global_index == reveal_index:
+                        animation = caption_profile["animation"]
+                        if animation == "bounce":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx88\fscy88'
+                                     + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
+                        elif animation == "pop":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx125\fscy125'
+                                     + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
+                        elif animation == "reveal":
+                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&'
+                                     + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
+                        else:
+                            style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                    else:
+                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&H00&\fscx100\fscy100}'
+                    rendered.append(style + safe_word)
+                if rendered:
+                    pos = r'{\an5\pos(540,' + str(y) + r')}'
+                    ass_events.append(f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
 ass_header = f"""[Script Info]
-Title: Revid Gram caption style recreation
+Title: Story-aware caption profile renderer
 ScriptType: v4.00+
 WrapStyle: 2
 ScaledBorderAndShadow: yes
