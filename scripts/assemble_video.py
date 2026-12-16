@@ -182,8 +182,9 @@ def make_background_music(path, category, duration, sample_rate=22050):
 make_background_music(work / "background_music.wav", manifest.get("category", "general"), duration=total_duration)
 
 
-# Convert scene-level SRT captions into styled ASS karaoke subtitles.
-# Each word is highlighted in sequence, approximating a polished short-form story caption.
+# Convert scene-level captions into the Revid Gram-style ASS animation.
+# Gram preset: Inter Black 900, 38 px, white uppercase, Gram-like shadow,
+# bottom-center placement, four words per caption, progressive Word Fade.
 import re
 
 def srt_time_to_seconds(value):
@@ -207,60 +208,49 @@ for block in blocks:
     if len(lines) < 3 or "-->" not in lines[1]:
         continue
     start_text, end_text = [part.strip() for part in lines[1].split("-->")]
-    start = srt_time_to_seconds(start_text)
-    end = srt_time_to_seconds(end_text)
-    caption = " ".join(lines[2:]).replace(r"\N", " ").strip()
-    # Break captions into two balanced, readable lines so text never runs off-screen.
-    words_for_lines = caption.split()
-    wrapped_lines = []
-    current_line = ""
-    for caption_word in words_for_lines:
-        candidate = f"{current_line} {caption_word}".strip()
-        if len(candidate) > 30 and current_line:
-            wrapped_lines.append(current_line)
-            current_line = caption_word
-        else:
-            current_line = candidate
-    if current_line:
-        wrapped_lines.append(current_line)
-    if len(wrapped_lines) > 2:
-        # Use a narrower width for unusually long narration cues.
-        wrapped_lines = []
-        current_line = ""
-        for caption_word in words_for_lines:
-            candidate = f"{current_line} {caption_word}".strip()
-            if len(candidate) > 25 and current_line:
-                wrapped_lines.append(current_line)
-                current_line = caption_word
-            else:
-                current_line = candidate
-        if current_line:
-            wrapped_lines.append(current_line)
-    caption = r"\N".join(wrapped_lines[:3])
-    caption_lines = caption.split(r"\N")
-    words = [word for line in caption_lines for word in line.split()]
+    cue_start = srt_time_to_seconds(start_text)
+    cue_end = srt_time_to_seconds(end_text)
+    raw_caption = " ".join(lines[2:]).replace(r"\N", " ").strip()
+    words = raw_caption.upper().split()
     if not words:
         continue
-    # Word Fade: reveal each word with a short opacity fade, keeping earlier words visible.
-    cue_duration = max(0.05, end - start)
-    word_count = len(words)
-    word_slot_ms = max(1, round(cue_duration * 1000 / word_count))
-    fade_ms = min(220, max(120, round(word_slot_ms * 0.45)))
-    fade_words = []
-    word_index = 0
-    for line in caption_lines:
-        line_tokens = []
-        for word in line.split():
-            offset_ms = min(max(0, round(word_index * cue_duration * 1000 / word_count)), max(0, round(cue_duration * 1000) - fade_ms))
-            safe_word = word.replace("{", r"\{").replace("}", r"\}")
-            line_tokens.append(rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}")
-            word_index += 1
-        fade_words.append(" ".join(line_tokens))
-    karaoke_lines = fade_words
-    ass_events.append(
-        f"Dialogue: 0,{ass_time(start)},{ass_time(end)},Default,,0,0,0,,"
-        + r"\N".join(karaoke_lines)
-    )
+
+    # Revid Gram uses four words per caption. Divide each narration cue into
+    # groups of four and distribute each group over the original cue duration.
+    cue_duration = max(0.05, cue_end - cue_start)
+    groups = [words[i:i + 4] for i in range(0, len(words), 4)]
+    group_duration = cue_duration / len(groups)
+
+    for group_index, group in enumerate(groups):
+        group_start = cue_start + group_index * group_duration
+        group_end = cue_end if group_index == len(groups) - 1 else cue_start + (group_index + 1) * group_duration
+
+        # Two balanced lines (two words each) retain readability at 9:16.
+        line_words = [group[:2], group[2:]]
+        line_words = [line for line in line_words if line]
+        word_count = len(group)
+        word_slot_ms = max(1, round((group_end - group_start) * 1000 / word_count))
+        fade_ms = min(220, max(120, round(word_slot_ms * 0.45)))
+        fade_lines = []
+        word_index = 0
+        for line in line_words:
+            rendered_words = []
+            for word in line:
+                offset_ms = min(
+                    max(0, round(word_index * (group_end - group_start) * 1000 / word_count)),
+                    max(0, round((group_end - group_start) * 1000) - fade_ms)
+                )
+                safe_word = word.replace("{", r"\{").replace("}", r"\}")
+                rendered_words.append(
+                    rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}"
+                )
+                word_index += 1
+            fade_lines.append(" ".join(rendered_words))
+
+        ass_events.append(
+            f"Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,"
+            + r"\N".join(fade_lines)
+        )
 
 # AB is the bold-weight toggle: enabled = heavy text; disabled = regular text.
 subtitle_bold_value = manifest.get("subtitle_bold", True)
@@ -270,8 +260,10 @@ else:
     subtitle_bold = bool(subtitle_bold_value)
 ass_bold = -1 if subtitle_bold else 0
 
+ass_font = "Inter Black" if subtitle_bold else "Inter"
+ass_style_bold = 0
 ass_header = f"""[Script Info]
-Title: Story subtitles
+Title: Revid Gram caption style
 ScriptType: v4.00+
 WrapStyle: 2
 ScaledBorderAndShadow: yes
@@ -280,7 +272,7 @@ PlayResY: 1920
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,Inter,38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_bold},0,0,0,100,100,0,0,1,1,3,2,110,110,260,1
+Style: Default,{ass_font},38,&H00FFFFFF,&H00FFFFFF,&H00101010,&H80000000,{ass_style_bold},0,0,0,100,100,0,0,1,1,3,2,110,110,260,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
