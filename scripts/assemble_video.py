@@ -238,31 +238,41 @@ for block in blocks:
         word_count = len(group)
         fade_ms = min(220, max(120, round((group_ms / word_count) * 0.45)))
 
-        # Explicit line positions reproduce the Gram 1.3 line-height at 38 px:
-        # 49 px baseline separation. The 600 px block is horizontally centered;
-        # text itself is left-aligned, matching the Revid timeline snapshot.
+        # Gram's preview uses a live-word emphasis: completed words stay small,
+        # the word currently being spoken is enlarged, and future words remain hidden.
+        # Rebuild each word-state as its own short ASS event so the active word
+        # returns to the small size as soon as the next word begins.
+        small_size = 38
+        active_size = 64
         line_words = [group[:2], group[2:]]
         line_words = [line for line in line_words if line]
-        word_index = 0
-        for line_index, line in enumerate(line_words):
-            y = 1611 if len(line_words) == 2 and line_index == 0 else 1660
-            rendered_words = []
-            for word in line:
-                offset_ms = min(
-                    round(word_index * group_ms / word_count),
-                    max(0, group_ms - fade_ms)
-                )
-                safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                rendered_words.append(
-                    rf"{{\alpha&HFF&\t({offset_ms},{offset_ms + fade_ms},\alpha&H00&)}}{safe_word}"
-                )
-                word_index += 1
+        for active_index in range(word_count):
+            start_ms = min(round(active_index * group_ms / word_count), group_ms - 1)
+            end_ms = min(round((active_index + 1) * group_ms / word_count), group_ms)
+            word_start = group_start + start_ms / 1000.0
+            word_end = group_start + max(start_ms + 1, end_ms) / 1000.0
+            this_fade = max(1, min(fade_ms, max(1, end_ms - start_ms)))
+            word_offset = 0
 
-            position_tag = rf"{{\an1\pos(240,{y})}}"
-            ass_events.append(
-                f"Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,"
-                + position_tag + " ".join(rendered_words)
-            )
+            for line_index, line in enumerate(line_words):
+                y = 1585 if len(line_words) == 2 and line_index == 0 else 1660
+                rendered_words = []
+                for word in line:
+                    safe_word = word.replace("{", r"\{").replace("}", r"\}")
+                    if word_offset < active_index:
+                        tag = rf"{{\fs{small_size}\alpha&H00&}}"
+                    elif word_offset == active_index:
+                        tag = rf"{{\fs{active_size}\alpha&HFF&\t(0,{this_fade},\alpha&H00&)}}"
+                    else:
+                        tag = rf"{{\fs{small_size}\alpha&HFF&}}"
+                    rendered_words.append(tag + safe_word)
+                    word_offset += 1
+
+                position_tag = rf"{{\an1\pos(240,{y})}}"
+                ass_events.append(
+                    f"Dialogue: 0,{ass_time(word_start)},{ass_time(word_end)},Default,,0,0,0,,"
+                    + position_tag + " ".join(rendered_words)
+                )
 
 ass_header = f"""[Script Info]
 Title: Revid Gram caption style recreation
