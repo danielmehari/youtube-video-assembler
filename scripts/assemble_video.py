@@ -203,11 +203,11 @@ def ass_time(seconds):
 # Select a caption profile from the story category. A manifest can optionally
 # override this with caption_profile: animal | emotional | crime | gta6 | gram.
 caption_profiles = {
-    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 38, "active_size": 62},
-    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 40, "active_size": 60},
-    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 38, "active_size": 62},
-    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 40, "active_size": 66},
-    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 38, "active_size": 62},
+    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 54},
+    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
+    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 54},
+    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 56},
+    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 54},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -300,7 +300,7 @@ for block in blocks:
                         style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&H00&\fscx100\fscy100}'
                     rendered.append(style + safe_word)
                 if rendered:
-                    pos = r'{\an1\pos(240,' + str(y) + r')}'
+                    pos = r'{\an5\pos(540,' + str(y) + r')}'
                     ass_events.append(f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
 ass_header = f"""[Script Info]
 Title: Story-aware caption profile renderer
