@@ -69,7 +69,7 @@ def srt_time_to_seconds(value):
 def parse_srt_cues(path):
     raw = Path(path).read_text(encoding="utf-8-sig")
     cues = []
-    for part in re.split(r"\\n\\s*\\n", raw.strip()):
+    for part in re.split(r"\n\s*\n", raw.strip()):
         lines = part.splitlines()
         timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
         if timing_index is None:
@@ -133,7 +133,7 @@ else:
                 f"aresample=48000,aformat=sample_fmts=s16:channel_layouts=stereo,afade=t=in:st=0:d={fade:.6f},afade=t=out:st={fade_out_start:.6f}:d={fade:.6f}",
                 "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(normalized)
             ], check=True)
-            fp.write(f"file '{normalized.resolve().as_posix()}'\\n")
+            fp.write(f"file '{normalized.resolve().as_posix()}'\n")
     subprocess.run([
         "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(voice_list),
         "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le", str(work / "narration.wav")
@@ -145,9 +145,9 @@ else:
     cursor = 0.0
     for i, (scene, duration) in enumerate(zip(scenes, scene_durations), start=1):
         caption = str(scene["narration_line"]).strip()
-        subtitle_blocks.append(f"{i}\\n{srt_time(cursor)} --> {srt_time(cursor + duration)}\\n{caption}")
+        subtitle_blocks.append(f"{i}\n{srt_time(cursor)} --> {srt_time(cursor + duration)}\n{caption}")
         cursor += duration
-    (work / "subtitles.srt").write_text("\\n\\n".join(subtitle_blocks) + "\\n", encoding="utf-8")
+    (work / "subtitles.srt").write_text("\n\n".join(subtitle_blocks) + "\n", encoding="utf-8")
 
 "utf-8")
 
