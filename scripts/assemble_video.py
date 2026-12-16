@@ -226,7 +226,7 @@ for block in blocks:
     if not words:
         continue
 
-    # Four words per caption; line breaks are two words each.
+    # Four words per caption; reveal one word at a time with a soft fade.
     cue_duration = max(0.05, cue_end - cue_start)
     groups = [words[i:i + 4] for i in range(0, len(words), 4)]
     group_duration = cue_duration / len(groups)
@@ -234,11 +234,9 @@ for block in blocks:
     for group_index, group in enumerate(groups):
         group_start = cue_start + group_index * group_duration
         group_end = cue_end if group_index == len(groups) - 1 else cue_start + (group_index + 1) * group_duration
-        group_ms = max(1, round((group_end - group_start) * 1000))
         word_count = len(group)
-        fade_ms = min(220, max(120, round((group_ms / word_count) * 0.45)))
 
-        # Static phrase caption with one persistent emphasized keyword.
+        # Keep the chosen keyword emphasized throughout; all other words stay small.
         small_size = 38
         active_size = 62
         stop_words = {'A','AN','AND','ARE','AS','AT','BE','BY','FOR','FROM','HE','HER','HIS','IN','INTO','IS','IT','ITS','OF','ON','OR','SHE','THE','THEIR','THEM','THEN','THEY','THIS','TO','WAS','WE','WERE','WITH'}
@@ -246,17 +244,34 @@ for block in blocks:
         emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(group)-1
         lines = [group[:2], group[2:]]
         lines = [line for line in lines if line]
-        offset = 0
-        for line_index, line in enumerate(lines):
-            y = 1585 if len(lines) == 2 and line_index == 0 else 1660
-            rendered = []
-            for word in line:
-                safe_word = word.replace('{', r'\{').replace('}', r'\}')
-                size = active_size if offset == emphasis_index else small_size
-                rendered.append(r'{\fs' + str(size) + r'\bord2\shad3}' + safe_word)
-                offset += 1
-            pos = r'{\an1\pos(240,' + str(y) + r')\fad(140,120)}'
-            ass_events.append(f'Dialogue: 0,{ass_time(group_start)},{ass_time(group_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
+
+        # Each stage replaces the previous stage: earlier words remain visible,
+        # while only the newly arriving word fades from transparent to opaque.
+        for reveal_index in range(word_count):
+            stage_start = group_start + (group_end - group_start) * reveal_index / word_count
+            stage_end = group_start + (group_end - group_start) * (reveal_index + 1) / word_count
+            if reveal_index == word_count - 1:
+                stage_end = group_end
+            fade_ms = min(180, max(90, round((stage_end - stage_start) * 650)))
+            offset = 0
+            for line_index, line in enumerate(lines):
+                y = 1585 if len(lines) == 2 and line_index == 0 else 1660
+                rendered = []
+                for word in line:
+                    global_index = offset
+                    offset += 1
+                    if global_index > reveal_index:
+                        continue
+                    safe_word = word.replace('{', r'\{').replace('}', r'\}')
+                    size = active_size if global_index == emphasis_index else small_size
+                    if global_index == reveal_index:
+                        style = r'{\fs' + str(size) + r'\bord2\shad3\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                    else:
+                        style = r'{\fs' + str(size) + r'\bord2\shad3\alpha&H00&}'
+                    rendered.append(style + safe_word)
+                if rendered:
+                    pos = r'{\an1\pos(240,' + str(y) + r')}'
+                    ass_events.append(f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
 ass_header = f"""[Script Info]
 Title: Revid Gram caption style recreation
 ScriptType: v4.00+
