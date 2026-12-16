@@ -17,7 +17,9 @@ scene_count = int(manifest.get("scene_count", 15))
 if scene_count < 1 or scene_count > 15:
     raise RuntimeError(f"scene_count must be between 1 and 15; got {scene_count}")
 work = Path("work")
-work.mkdir(exist_# Support both legacy per-scene audio and the current single-track manifest.
+work.mkdir(exist_ok=True)
+
+# Support both legacy per-scene audio and the current single-track manifest.
 image_keys = [f"{episode_id}_{i}.png" for i in range(1, scene_count + 1)]
 missing_images = [key for key in image_keys if key not in assets]
 if missing_images:
@@ -151,7 +153,6 @@ else:
         cursor += duration
     (work / "subtitles.srt").write_text("\n\n".join(subtitle_blocks) + "\n", encoding="utf-8")
 
-"utf-8")
 
 # Compose an original, royalty-free 60-second instrumental bed locally.
 # Soft pads + gentle piano-like plucks; darker harmony for crime/mystery stories.
@@ -226,6 +227,14 @@ if profile_key not in caption_profiles:
 caption_profile = caption_profiles[profile_key]
 ass_font = caption_profile["font"]
 ass_style_bold = 0
+
+def ass_time(seconds):
+    total_cs = max(0, int(round(seconds * 100)))
+    hours = total_cs // 360000
+    minutes = (total_cs // 6000) % 60
+    secs = (total_cs // 100) % 60
+    centiseconds = total_cs % 100
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
 
 srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
 blocks = re.split(r"\n\s*\n", srt_text.strip())
