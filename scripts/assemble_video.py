@@ -358,3 +358,5 @@ print(json.dumps({
     "drive_file_name": uploaded.get("name"),
     "drive_web_view_link": uploaded.get("webViewLink"),
 }))
+
+# Gram caption renderer deployed; this push also starts the cloud render.
