@@ -25,7 +25,7 @@ missing_images = [key for key in image_keys if key not in assets]
 if missing_images:
     raise RuntimeError(f"Missing scene image file IDs in manifest: {missing_images}")
 
-legacy_audio = "story.json" in assets and all(f"scene_{i}.wav" in assets for i in range(1, scene_count + 1))
+legacy_audio = "story.json" in assets and all((f"scene_{i}.wav" in assets or f"scene_{i}.mp3" in assets) for i in range(1, scene_count + 1))
 flat_audio = "narration.wav" in assets and "subtitles.srt" in assets
 if not legacy_audio and not flat_audio:
     raise RuntimeError("Manifest needs either story.json + scene_N.wav files or narration.wav + subtitles.srt.")
@@ -109,7 +109,15 @@ if flat_audio:
     normalized.replace(work / "narration.wav")
 else:
     for i in range(1, scene_count + 1):
-        download_drive_file(assets[f"scene_{i}.wav"], work / f"scene_{i:02d}.wav")
+        audio_ext = "mp3" if f"scene_{i}.mp3" in assets else "wav"
+        source_audio = work / f"scene_{i:02d}_source.{audio_ext}"
+        download_drive_file(assets[f"scene_{i}.{audio_ext}"], source_audio)
+        # Convert either ElevenLabs MP3 or legacy WAV into a real PCM WAV for the renderer.
+        subprocess.run([
+            "ffmpeg", "-y", "-i", str(source_audio),
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16le",
+            str(work / f"scene_{i:02d}.wav")
+        ], check=True)
     download_drive_file(assets["story.json"], work / "story.json")
     story = json.loads((work / "story.json").read_text(encoding="utf-8"))
     scenes = story.get("scenes", [])[:scene_count]
