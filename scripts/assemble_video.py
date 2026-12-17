@@ -85,7 +85,7 @@ def parse_srt_cues(path):
 for i, key in enumerate(image_keys, start=1):
     download_drive_file(assets[key], work / f"scene_{i:02d}.png")
 
-if flat_audio:
+if flat_audio and not legacy_audio:
     download_drive_file(assets["narration.wav"], work / "narration.wav")
     download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
     cues = parse_srt_cues(work / "subtitles.srt")
@@ -353,7 +353,7 @@ with clips_list.open("w", encoding="utf-8") as fp:
 
 fade_duration = min(4.0, total_duration)
 fade_start = max(0.0, total_duration - fade_duration)
-output = work / f"{episode_id}_final_revised.mp4"
+output = work / f"{episode_id}_final_elevenlabs_mix.mp4"
 filter_complex = (
     f"[1:a]apad,atrim=duration={total_duration:.6f},"
     f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f},volume=1.0[voice];"
