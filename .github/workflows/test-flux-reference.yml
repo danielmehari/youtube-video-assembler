@@ -114,10 +114,10 @@ jobs:
               "parents": [require("DRIVE_FOLDER_ID")],
           }).encode()
           body = (
-              b"--" + boundary.encode() + b"\\r\\n"
-              b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n" + metadata + b"\\r\\n"
-              b"--" + boundary.encode() + b"\\r\\n"
-              + f"Content-Type: {mime_type}\\r\\n\\r\\n".encode() + image_bytes_out + b"\\r\\n"
+              b"--" + boundary.encode() + b"\r\n"
+              b"Content-Type: application/json; charset=UTF-8\r\n\r\n" + metadata + b"\r\n"
+              b"--" + boundary.encode() + b"\r\n"
+              + f"Content-Type: {mime_type}\r\n\r\n".encode() + image_bytes_out + b"\r\n"
               b"--" + boundary.encode() + b"--"
           )
           upload = requests.post(
