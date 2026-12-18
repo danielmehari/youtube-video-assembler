@@ -461,9 +461,9 @@ for group in caption_groups:
         continue
 
     choices = [
-        (i, word.strip('.,!?;:"\\''))
+        (i, word.strip(".,!?;:\"'"))
         for i, word in enumerate(words)
-        if word.strip('.,!?;:"\\'').upper() not in stop_words
+        if word.strip(".,!?;:\"'").upper() not in stop_words
     ]
     emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
 
