@@ -83,7 +83,13 @@ def parse_srt_cues(path):
         timing_index = next((i for i, line in enumerate(lines) if "-->" in line), None)
         if timing_index is None:
             continue
-        left, right = [x.strip() for x in lines[timing_index].split("-->")]
+        timing_match = re.search(
+            r"(\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})\\s*-->\\s*(\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})",
+            lines[timing_index],
+        )
+        if not timing_match:
+            continue
+        left, right = timing_match.group(1), timing_match.group(2)
         caption = " ".join(lines[timing_index + 1:]).strip()
         if caption:
             cues.append((srt_time_to_seconds(left), srt_time_to_seconds(right), caption))
