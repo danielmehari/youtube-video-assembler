@@ -1,0 +1,141 @@
+name: Test FLUX Scene 1 with Drive Character Reference
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: "Episode identifier"
+        required: true
+        default: "Oliver_Finds_His_Spark"
+        type: string
+      reference_file_id:
+        description: "Google Drive character-reference image file ID"
+        required: true
+        default: "1uizpr9c03uahcTK82zY3teaOYB3TzcVW"
+        type: string
+      prompt:
+        description: "Scene image prompt"
+        required: true
+        default: "Oliver the little owl sitting sadly under a starry tree. Preserve the exact character design from the reference sheet: small fluffy brown owl, large amber eyes, tiny yellow beak, miniature blue scarf. Nighttime forest beneath a beautiful star-filled sky, expressive gentle sadness, polished Canva-inspired 2D cartoon storybook illustration, clean confident outlines, smooth detailed digital painting, bright harmonious colors, subtle watercolor texture, cinematic composition, vertical 9:16 framing. No text, no watermark, not photorealistic, not 3D."
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requests
+        run: python -m pip install requests
+
+      - name: Download reference, call FLUX once, and upload result to Drive
+        env:
+          EPISODE_ID: ${{ inputs.episode_id }}
+          REFERENCE_FILE_ID: ${{ inputs.reference_file_id }}
+          SCENE_PROMPT: ${{ inputs.prompt }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          WORKER_BEARER_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
+        run: |
+          python - <<'PY'
+          import os, base64, json, uuid, requests
+
+          def require(name):
+              value = os.environ.get(name, "").strip()
+              if not value:
+                  raise RuntimeError(f"Missing required GitHub Actions secret/input: {name}")
+              return value
+
+          token_response = requests.post(
+              "https://oauth2.googleapis.com/token",
+              data={
+                  "client_id": require("GOOGLE_CLIENT_ID"),
+                  "client_secret": require("GOOGLE_CLIENT_SECRET"),
+                  "refresh_token": require("GOOGLE_REFRESH_TOKEN"),
+                  "grant_type": "refresh_token",
+              },
+              timeout=60,
+          )
+          token_response.raise_for_status()
+          access_token = token_response.json()["access_token"]
+          headers = {"Authorization": f"Bearer {access_token}"}
+
+          ref_response = requests.get(
+              f"https://www.googleapis.com/drive/v3/files/{require('REFERENCE_FILE_ID')}?alt=media&supportsAllDrives=true",
+              headers=headers,
+              timeout=120,
+          )
+          ref_response.raise_for_status()
+          image_bytes = ref_response.content
+          if not image_bytes or len(image_bytes) > 5 * 1024 * 1024:
+              raise RuntimeError(f"Reference image is empty or exceeds 5 MB: {len(image_bytes)} bytes")
+
+          reference_data_url = "data:image/jpeg;base64," + base64.b64encode(image_bytes).decode("ascii")
+          worker_response = requests.post(
+              "https://pip-milo-flux-mcp.pipmiloimages.workers.dev/generate",
+              headers={
+                  "Authorization": "Bearer " + require("WORKER_BEARER_TOKEN"),
+                  "Content-Type": "application/json",
+              },
+              json={
+                  "width": 576,
+                  "height": 1024,
+                  "prompt": require("SCENE_PROMPT"),
+                  "reference_images": [reference_data_url],
+              },
+              timeout=600,
+          )
+          if not worker_response.ok:
+              raise RuntimeError(f"FLUX Worker failed: HTTP {worker_response.status_code}: {worker_response.text[:1500]}")
+          result = worker_response.json()
+          image_url = result.get("image_data_url")
+          if not isinstance(image_url, str) or not image_url.startswith("data:image/") or "," not in image_url:
+              raise RuntimeError("FLUX Worker response did not contain a valid image_data_url")
+          mime, encoded = image_url.split(",", 1)
+          image_bytes_out = base64.b64decode(encoded, validate=True)
+          if not image_bytes_out:
+              raise RuntimeError("FLUX returned an empty image")
+          ext = "png" if "png" in mime.lower() else "jpg"
+          mime_type = "image/png" if ext == "png" else "image/jpeg"
+
+          boundary = "gh_" + uuid.uuid4().hex
+          metadata = json.dumps({
+              "name": f"{require('EPISODE_ID')}_scene_1_reference_test.{ext}",
+              "mimeType": mime_type,
+              "parents": [require("DRIVE_FOLDER_ID")],
+          }).encode()
+          body = (
+              b"--" + boundary.encode() + b"\\r\\n"
+              b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n" + metadata + b"\\r\\n"
+              b"--" + boundary.encode() + b"\\r\\n"
+              + f"Content-Type: {mime_type}\\r\\n\\r\\n".encode() + image_bytes_out + b"\\r\\n"
+              b"--" + boundary.encode() + b"--"
+          )
+          upload = requests.post(
+              "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink",
+              headers={**headers, "Content-Type": f"multipart/related; boundary={boundary}"},
+              data=body,
+              timeout=180,
+          )
+          upload.raise_for_status()
+          saved = upload.json()
+          print(json.dumps({
+              "status": "generated_and_uploaded",
+              "model": result.get("model"),
+              "width": result.get("width"),
+              "height": result.get("height"),
+              "reference_images_used": result.get("reference_images_used"),
+              "drive_file_name": saved.get("name"),
+              "drive_file_id": saved.get("id"),
+              "drive_web_view_link": saved.get("webViewLink"),
+          }))
+          PY
