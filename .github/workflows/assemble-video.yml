@@ -36,7 +36,7 @@ jobs:
           fc-match "Playfair Display"
           fc-match "Anton"
           python -m pip install --upgrade pip
-          python -m pip install requests
+          python -m pip install requests faster-whisper==1.1.1
       - name: Download Drive assets, render MP4, and upload to Drive
         env:
           ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
