@@ -415,11 +415,11 @@ else:
 # Select a caption profile from the story category. A manifest can optionally
 # override this with caption_profile: animal | emotional | crime | gta6 | gram.
 caption_profiles = {
-    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 60, "active_size": 78},
-    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 60, "active_size": 78},
-    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 60, "active_size": 78},
-    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 60, "active_size": 80},
-    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 60, "active_size": 78},
+    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 60},
+    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
+    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 60},
+    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 62},
+    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
