@@ -84,7 +84,7 @@ def parse_srt_cues(path):
         if timing_index is None:
             continue
         timing_match = re.search(
-            r"(\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})\\s*-->\\s*(\\d{2}:\\d{2}:\\d{2}[,.]\\d{3})",
+            r"(\d{2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{2}:\d{2}:\d{2}[,.]\d{3})",
             lines[timing_index],
         )
         if not timing_match:
