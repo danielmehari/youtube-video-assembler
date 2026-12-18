@@ -33,7 +33,7 @@ if missing_images:
     raise RuntimeError(f"Missing scene image file IDs in manifest (accepted .png/.jpg/.jpeg): {missing_images}")
 
 legacy_audio = "story.json" in assets and all((f"scene_{i}.wav" in assets or f"scene_{i}.mp3" in assets) for i in range(1, scene_count + 1))
-flat_audio = "narration.wav" in assets and "subtitles.srt" in assets
+flat_audio = "narration.wav" in assets and ("subtitles.srt" in assets or bool(manifest.get("subtitles_text")))
 if not legacy_audio and not flat_audio:
     raise RuntimeError("Manifest needs either story.json + scene_N.wav files or narration.wav + subtitles.srt.")
 
@@ -106,7 +106,10 @@ for i, key in enumerate(image_keys, start=1):
 
 if flat_audio and not legacy_audio:
     download_drive_file(assets["narration.wav"], work / "narration.wav")
-    download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
+    if manifest.get("subtitles_text"):
+        (work / "subtitles.srt").write_text(manifest["subtitles_text"], encoding="utf-8")
+    else:
+        download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
     cues = parse_srt_cues(work / "subtitles.srt")
     if not cues:
         raise RuntimeError("The subtitles.srt file contains no valid subtitle cues.")
