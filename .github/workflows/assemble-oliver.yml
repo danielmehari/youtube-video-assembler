@@ -32,7 +32,7 @@ jobs:
       - name: Download scenes and narration, render MP4, upload to Google Drive
         env:
           ASSETS_MANIFEST: |
-          {
+            {
             "episode_id": "Oliver_Finds_His_Spark",
             "scene_count": 15,
             "category": "animal_story",
@@ -55,7 +55,7 @@ jobs:
               "narration.wav": "1J6CZIYCYQQTV9GtXe79Ps50zvwFwDWhw",
               "subtitles.srt": "1x0cqc7KDe0nr75KqPH_obkXo5aA43MXK"
             }
-          }
+            }
           OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
