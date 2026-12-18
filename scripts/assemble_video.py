@@ -255,11 +255,11 @@ make_background_music(work / "background_music.wav", manifest.get("category", "g
 # Select a caption profile from the story category. A manifest can optionally
 # override this with caption_profile: animal | emotional | crime | gta6 | gram.
 caption_profiles = {
-    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 60},
-    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
-    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 60},
-    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 62},
-    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
+    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 60},
+    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
+    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 60},
+    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 62},
+    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -411,11 +411,11 @@ else:
 # Select a caption profile from the story category. A manifest can optionally
 # override this with caption_profile: animal | emotional | crime | gta6 | gram.
 caption_profiles = {
-    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 54, "active_size": 72},
-    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 54, "active_size": 72},
-    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 54, "active_size": 72},
-    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 54, "active_size": 74},
-    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 54, "active_size": 72},
+    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 60, "active_size": 78},
+    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 60, "active_size": 78},
+    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 60, "active_size": 78},
+    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 60, "active_size": 80},
+    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 60, "active_size": 78},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -501,18 +501,18 @@ for group in caption_groups:
                 if global_index == reveal_index:
                     animation = caption_profile["animation"]
                     if animation == "bounce":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\fscx88\fscy88'
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\fscx88\fscy88'
                                  + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "pop":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\fscx125\fscy125'
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\fscx125\fscy125'
                                  + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "reveal":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&'
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&'
                                  + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
                     else:
-                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
                 else:
-                    style = r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&H00&\fscx100\fscy100}'
+                    style = r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&H00&\fscx100\fscy100}'
                 rendered.append(style + safe_word)
             if rendered:
                 pos = r'{\an5\pos(540,' + str(y) + r')}'
@@ -549,7 +549,7 @@ with clips_list.open("w", encoding="utf-8") as fp:
             "-i", str(image_paths[i]),
             "-t", f"{duration:.6f}", "-vf", video_filter,
             "-an", "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "23", "-pix_fmt", "yuv420p", str(clip)
+            "-crf", "18", "-pix_fmt", "yuv420p", str(clip)
         ]
         subprocess.run(clip_cmd, check=True)
         fp.write(f"file '{clip.resolve().as_posix()}'\n")
@@ -570,7 +570,7 @@ cmd = [
     "-map", "0:v", "-map", "[aout]",
     "-vf", "subtitles=work/subtitles.ass",
     "-r", "30", "-t", f"{total_duration:.6f}", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
+    "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
 
