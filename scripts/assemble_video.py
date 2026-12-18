@@ -564,7 +564,7 @@ filter_complex = (
     "volume=1.0[voice];"
     f"[2:a]volume=0.85,afade=t=in:st=0:d={min(2.0,total_duration):.6f}[music];"
     "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,"
-    "alimiter=limit=0.95[aout]"
+    "alimiter=limit=0.95,loudnorm=I=-16:TP=-1.5:LRA=7[aout]"
 )
 cmd = [
     "ffmpeg", "-y", "-f", "concat", "-safe", "0", "-i", str(clips_list),
