@@ -109,6 +109,29 @@ if flat_audio and not legacy_audio:
     total_duration = probe_duration(work / "narration.wav")
     if total_duration < 10 or total_duration > 120:
         raise RuntimeError(f"Unexpected narration duration: {total_duration:.2f}s")
+    # Fit subtitle timings to the actual generated narration duration. TTS
+    # delivery speed can vary, so scale the prepared cue timestamps proportionally.
+    subtitle_end = max(end for _, end, _ in cues)
+    if subtitle_end <= 0:
+        raise RuntimeError("Subtitle cues have no positive duration.")
+    timing_scale = total_duration / subtitle_end
+    if abs(timing_scale - 1.0) > 0.001:
+        def scaled_srt_time(seconds):
+            milliseconds = round(seconds * timing_scale * 1000)
+            hours = milliseconds // 3600000
+            minutes = (milliseconds // 60000) % 60
+            secs = (milliseconds // 1000) % 60
+            millis = milliseconds % 1000
+            return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+        adjusted_blocks = []
+        for index, (start, end, caption) in enumerate(cues, start=1):
+            adjusted_blocks.append(
+                f"{index}\\n{scaled_srt_time(start)} --> {scaled_srt_time(end)}\\n{caption}"
+            )
+        (work / "subtitles.srt").write_text(
+            "\\n\\n".join(adjusted_blocks) + "\\n", encoding="utf-8"
+        )
+        cues = parse_srt_cues(work / "subtitles.srt")
     # SRT cue count is independent of scene count; distribute the still images
     # evenly over the narration while preserving the original subtitle timings.
     scene_durations = [total_duration / scene_count] * scene_count
