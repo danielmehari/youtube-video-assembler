@@ -1,0 +1,71 @@
+name: Assemble Oliver Finds His Spark
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/oliver-render.trigger"
+
+permissions:
+  contents: read
+
+jobs:
+  assemble:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install FFmpeg, fonts, and Python dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter curl
+          sudo mkdir -p /usr/local/share/fonts/custom
+          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf" -o /usr/local/share/fonts/custom/Poppins-ExtraBold.ttf
+          sudo fc-cache -f
+          python -m pip install --upgrade pip
+          python -m pip install requests
+      - name: Download scenes and narration, render MP4, upload to Google Drive
+        env:
+          ASSETS_MANIFEST: |
+          {
+            "episode_id": "Oliver_Finds_His_Spark",
+            "scene_count": 15,
+            "category": "animal_story",
+            "files": {
+              "Oliver_Finds_His_Spark_1.jpg": "1M9ry254nt23E7_RxcRfmosQmEbIuMO9e",
+              "Oliver_Finds_His_Spark_2.jpg": "1EpvhJNkuXl5xUU73sWwVLtWP5Sw6-T7N",
+              "Oliver_Finds_His_Spark_3.jpg": "1yRbO2xeyUA4jSrPDmiWsZELX789kWIew",
+              "Oliver_Finds_His_Spark_4.jpg": "1h_bBI7T9tDzZRd7hn7oQbNR_ywHFSIZa",
+              "Oliver_Finds_His_Spark_5.jpg": "1DBuHvfAPbP3UWaKECPReczXhcy9UUKUc",
+              "Oliver_Finds_His_Spark_6.jpg": "1Bdimjtt9TorQxBV3UNr9rS9p--0Xbph5",
+              "Oliver_Finds_His_Spark_7.jpg": "1m48gwAQZHwX6xs0Pytm7Zmr7EtRC0dJU",
+              "Oliver_Finds_His_Spark_8.jpg": "1hg21AnrLcob2jllsO7fnsFYb7MQImUD8",
+              "Oliver_Finds_His_Spark_9.jpg": "13Dczjuq4yns16rONkg8-ylY1S2nuTTNV",
+              "Oliver_Finds_His_Spark_10.jpg": "1ZIuRql7eM8ll1GxVDRwugggBqfVtE_nv",
+              "Oliver_Finds_His_Spark_11.jpg": "1A122II_WxCr6_AVqilOri_RCB3QnT2oG",
+              "Oliver_Finds_His_Spark_12.jpg": "1iUeqdCatiV-N8SjuLFcf38R6UkwcG1hB",
+              "Oliver_Finds_His_Spark_13.jpg": "1TSyZ8laPC2PcFwIf0_H2xaJ-lc1IWm0S",
+              "Oliver_Finds_His_Spark_14.jpg": "1WXlpynCpCvbuPMgDhkFq8VQTfGUJSy3I",
+              "Oliver_Finds_His_Spark_15.jpg": "1UUjUdw7t4SxtT0i4KnUTZJZVlDtvIpdz",
+              "narration.wav": "1J6CZIYCYQQTV9GtXe79Ps50zvwFwDWhw",
+              "subtitles.srt": "1x0cqc7KDe0nr75KqPH_obkXo5aA43MXK"
+            }
+          }
+          OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: python scripts/assemble_video.py
+      - name: Save MP4 as workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Oliver-Finds-His-Spark-final-video
+          path: work/*_final*.mp4
+          if-no-files-found: warn
+          retention-days: 7
