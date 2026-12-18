@@ -402,7 +402,7 @@ output = work / f"{episode_id}_final_elevenlabs_mix.mp4"
 filter_complex = (
     f"[1:a]apad,atrim=duration={total_duration:.6f},"
     f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f},volume=1.0[voice];"
-    f"[2:a]volume=0.16,afade=t=in:st=0:d={min(2.0,total_duration):.6f},"
+    f"[2:a]volume=0.23,afade=t=in:st=0:d={min(2.0,total_duration):.6f},"
     f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f}[music];"
     "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,"
     "alimiter=limit=0.95[aout]"
