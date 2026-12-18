@@ -552,8 +552,8 @@ with clips_list.open("w", encoding="utf-8") as fp:
             "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
             "-i", str(image_paths[i]),
             "-t", f"{duration:.6f}", "-vf", video_filter,
-            "-an", "-c:v", "libx264", "-preset", "veryfast",
-            "-crf", "18", "-pix_fmt", "yuv420p", str(clip)
+            "-an", "-c:v", "libx264", "-preset", "ultrafast",
+            "-crf", "0", "-pix_fmt", "yuv420p", str(clip)
         ]
         subprocess.run(clip_cmd, check=True)
         fp.write(f"file '{clip.resolve().as_posix()}'\n")
@@ -573,8 +573,10 @@ cmd = [
     "-filter_complex", filter_complex,
     "-map", "0:v", "-map", "[aout]",
     "-vf", "subtitles=work/subtitles.ass",
-    "-r", "30", "-t", f"{total_duration:.6f}", "-c:v", "libx264", "-preset", "veryfast",
-    "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
+    "-r", "30", "-t", f"{total_duration:.6f}", "-c:v", "libx264", "-preset", "slow",
+    "-b:v", "5M", "-maxrate", "8M", "-bufsize", "12M", "-tune", "stillimage",
+    "-profile:v", "high", "-level", "4.2", "-pix_fmt", "yuv420p",
+    "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(output)
 ]
 subprocess.run(cmd, check=True)
 
