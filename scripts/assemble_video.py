@@ -122,10 +122,10 @@ if flat_audio and not legacy_audio:
         raise RuntimeError(f"Unexpected narration duration: {total_duration:.2f}s")
     # Fit subtitle timings to the actual generated narration duration. TTS
     # delivery speed can vary, so scale the prepared cue timestamps proportionally.
-    subtitle_end = max(end for _, end, _ in cues)
+    subtitle_end = max((end for _, end, _ in cues), default=total_duration)
     if subtitle_end <= 0:
         raise RuntimeError("Subtitle cues have no positive duration.")
-    timing_scale = total_duration / subtitle_end
+    timing_scale = total_duration / subtitle_end if cues else 1.0
     if abs(timing_scale - 1.0) > 0.001:
         def scaled_srt_time(seconds):
             milliseconds = round(seconds * timing_scale * 1000)
