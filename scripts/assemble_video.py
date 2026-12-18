@@ -135,10 +135,10 @@ if flat_audio and not legacy_audio:
         adjusted_blocks = []
         for index, (start, end, caption) in enumerate(cues, start=1):
             adjusted_blocks.append(
-                f"{index}\\n{scaled_srt_time(start)} --> {scaled_srt_time(end)}\\n{caption}"
+                f"{index}\n{scaled_srt_time(start)} --> {scaled_srt_time(end)}\n{caption}"
             )
         (work / "subtitles.srt").write_text(
-            "\\n\\n".join(adjusted_blocks) + "\\n", encoding="utf-8"
+            "\n\n".join(adjusted_blocks) + "\n", encoding="utf-8"
         )
         cues = parse_srt_cues(work / "subtitles.srt")
     # SRT cue count is independent of scene count; distribute the still images
@@ -240,8 +240,7 @@ def make_background_music(path, category, duration, sample_rate=22050):
         pluck *= 0.035 * pluck_env
         # Gentle fade at both ends to avoid clicks or a harsh ending.
         fade_in = min(1.0, t / 2.0)
-        fade_out = min(1.0, max(0.0, (duration - t) / 4.0))
-        value = (pad + pluck) * fade_in * fade_out
+        value = (pad + pluck) * fade_in * 3.0
         value = max(-0.95, min(0.95, value))
         samples.extend(struct.pack("<h", int(value * 32767)))
     with wave.open(str(path), "wb") as audio:
@@ -396,14 +395,11 @@ with clips_list.open("w", encoding="utf-8") as fp:
         subprocess.run(clip_cmd, check=True)
         fp.write(f"file '{clip.resolve().as_posix()}'\n")
 
-fade_duration = min(4.0, total_duration)
-fade_start = max(0.0, total_duration - fade_duration)
 output = work / f"{episode_id}_final_elevenlabs_mix.mp4"
 filter_complex = (
     f"[1:a]apad,atrim=duration={total_duration:.6f},"
-    f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f},volume=1.0[voice];"
-    f"[2:a]volume=0.23,afade=t=in:st=0:d={min(2.0,total_duration):.6f},"
-    f"afade=t=out:st={fade_start:.6f}:d={fade_duration:.6f}[music];"
+    "volume=1.0[voice];"
+    f"[2:a]volume=0.85,afade=t=in:st=0:d={min(2.0,total_duration):.6f}[music];"
     "[voice][music]amix=inputs=2:duration=longest:dropout_transition=2,"
     "alimiter=limit=0.95[aout]"
 )
