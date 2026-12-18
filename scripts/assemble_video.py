@@ -33,7 +33,7 @@ if missing_images:
     raise RuntimeError(f"Missing scene image file IDs in manifest (accepted .png/.jpg/.jpeg): {missing_images}")
 
 legacy_audio = "story.json" in assets and all((f"scene_{i}.wav" in assets or f"scene_{i}.mp3" in assets) for i in range(1, scene_count + 1))
-flat_audio = "narration.wav" in assets and ("subtitles.srt" in assets or bool(manifest.get("subtitles_text")))
+flat_audio = "narration.wav" in assets and ("subtitles.srt" in assets or bool(manifest.get("subtitles_text")) or bool(manifest.get("auto_transcribe_subtitles")))
 if not legacy_audio and not flat_audio:
     raise RuntimeError("Manifest needs either story.json + scene_N.wav files or narration.wav + subtitles.srt.")
 
@@ -108,10 +108,12 @@ if flat_audio and not legacy_audio:
     download_drive_file(assets["narration.wav"], work / "narration.wav")
     if manifest.get("subtitles_text"):
         (work / "subtitles.srt").write_text(manifest["subtitles_text"], encoding="utf-8")
-    else:
+    elif "subtitles.srt" in assets:
         download_drive_file(assets["subtitles.srt"], work / "subtitles.srt")
+    else:
+        (work / "subtitles.srt").write_text("", encoding="utf-8")
     cues = parse_srt_cues(work / "subtitles.srt")
-    if not cues:
+    if not cues and not manifest.get("auto_transcribe_subtitles"):
         raise RuntimeError("The subtitles.srt file contains no valid subtitle cues.")
     if any(start < 0 or end <= start for start, end, _ in cues):
         raise RuntimeError("Invalid subtitle cue timing.")
@@ -381,6 +383,8 @@ if aligned_words:
     )
     print(f"Created {len(caption_groups)} speech-synchronized subtitle cues.")
 else:
+    if not cues:
+        raise RuntimeError("Whisper could not align speech and no source SRT subtitles were supplied.")
     # Safe fallback: distribute words across their original SRT cue durations.
     # This is less precise than Whisper, but still gives readable phrase-sized captions.
     original_cues = parse_srt_cues(work / "subtitles.srt")
