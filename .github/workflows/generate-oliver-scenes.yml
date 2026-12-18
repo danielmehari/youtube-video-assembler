@@ -1,0 +1,151 @@
+name: Generate Oliver Finds His Spark - Remaining Scenes
+
+on:
+  workflow_dispatch:
+    inputs:
+      episode_id:
+        description: "Episode identifier"
+        required: true
+        default: "Oliver_Finds_His_Spark"
+        type: string
+      reference_file_id:
+        description: "Google Drive character-reference image file ID"
+        required: true
+        default: "1uizpr9c03uahcTK82zY3teaOYB3TzcVW"
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requests
+        run: python -m pip install requests
+
+      - name: Generate scenes 2-15 with character reference and upload each to Drive
+        env:
+          EPISODE_ID: ${{ inputs.episode_id }}
+          REFERENCE_FILE_ID: ${{ inputs.reference_file_id }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          WORKER_BEARER_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
+          DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
+        run: |
+          python - <<'PY'
+          import os, base64, json, uuid, time, requests
+
+          def require(name):
+              value = os.environ.get(name, "").strip()
+              if not value:
+                  raise RuntimeError(f"Missing required GitHub Actions secret/input: {name}")
+              return value
+
+          # Story arc: Oliver feels he has lost his creative spark; Pip helps
+          # him rediscover it through curiosity, kindness, and making art together.
+          base_style = (
+              "Polished Canva-inspired 2D cartoon storybook illustration, cute expressive "
+              "animal characters, clean confident outlines, smooth detailed digital painting, "
+              "bright harmonious colors, subtle soft watercolor texture, cinematic composition, "
+              "vertical 9:16 framing. Preserve the exact character designs from the supplied "
+              "reference image in every scene: Oliver is a small fluffy brown owl with a cream "
+              "face and belly, large amber eyes, a tiny yellow beak, and a miniature blue scarf; "
+              "Pip is a small red-orange squirrel with a white muzzle and belly, black eyes, a "
+              "green vest, and a large bushy tail. Keep their species, proportions, facial "
+              "features, colors, clothing and accessories consistent. Wooden paintbrush is the "
+              "recurring creative prop. No text, no letters, no watermark, not photorealistic, "
+              "not 3D."
+          )
+
+          scenes = [
+            (2, "At dawn in the same forest clearing, Oliver sits beside a little wooden easel, looking sadly at a completely blank sheet of paper. His blue scarf is visible. Soft golden morning light filters through the trees; the mood is quiet and thoughtful."),
+            (3, "Pip the red-orange squirrel in a green vest gently approaches Oliver, carrying a small wooden paintbrush. Oliver looks up with surprised, uncertain amber eyes. Forest clearing, easel and blank paper nearby, warm gentle morning light."),
+            (4, "Pip sits beside Oliver and points kindly toward the blank paper, encouraging him to try. Oliver holds the wooden paintbrush awkwardly in one wing, still unsure. Both characters clearly visible, friendly supportive mood."),
+            (5, "Oliver tries to paint a small star on the paper, but the paint makes a messy accidental blot. Oliver looks embarrassed and disappointed; Pip watches with a patient reassuring smile. Close storybook composition, paintbrush and easel visible."),
+            (6, "A tiny breeze lifts the paper and scatters a few colorful leaves around the clearing. Pip playfully catches one leaf and shows it to Oliver, making him smile for the first time. Both characters, warm sunlight, gentle playful moment."),
+            (7, "Pip demonstrates painting simple colorful shapes and a bright little flower on a fresh sheet of paper. Oliver watches closely, his expression changing from doubt to curiosity. Wooden paintbrush clearly visible in Pip's paw."),
+            (8, "Oliver carefully makes his first confident brushstroke, painting a small blue star beside Pip's flower. His amber eyes brighten with concentration; Pip cheers quietly beside him. Show the paper, brush, and both characters."),
+            (9, "Oliver and Pip paint together at the easel, adding stars, flowers, trees, and a smiling sun to a colorful forest picture. Oliver looks happy and focused; Pip is delighted. Lively but uncluttered composition."),
+            (10, "A sudden gust of wind blows their artwork off the easel and sends the paper floating toward a shallow forest stream. Oliver and Pip react with surprise and concern. Keep the scene gentle and child-friendly."),
+            (11, "Pip carefully reaches from the stream bank with a long leafy twig to retrieve the floating artwork while Oliver steadies him by holding his tail. Teamwork, expressive faces, no danger, clear forest stream setting."),
+            (12, "The friends rescue the paper, which is slightly wet and the colors have softly blended into a beautiful watercolor-like pattern. Oliver studies it in amazement; Pip smiles proudly. Close view of the artwork and their faces."),
+            (13, "Inspired by the blended colors, Oliver adds new bright stars and swirling patterns to the painting with his wooden paintbrush. His expression is joyful and confident; Pip watches admiringly. The picture now looks magical and lively."),
+            (14, "Oliver and Pip proudly display their finished colorful forest painting on the easel beneath the starry tree. Oliver stands taller, smiling brightly; Pip gives him a happy congratulatory gesture. Warm sunset glow."),
+            (15, "Final heartwarming wide shot at twilight: Oliver and Pip sit together beneath the starry tree beside their finished painting and wooden paintbrush. Oliver's amber eyes shine with renewed confidence, Pip smiles warmly, and the sky glows with gentle stars. Peaceful uplifting ending.")
+          ]
+
+          token_response = requests.post(
+              "https://oauth2.googleapis.com/token",
+              data={"client_id": require("GOOGLE_CLIENT_ID"),
+                    "client_secret": require("GOOGLE_CLIENT_SECRET"),
+                    "refresh_token": require("GOOGLE_REFRESH_TOKEN"),
+                    "grant_type": "refresh_token"},
+              timeout=60)
+          token_response.raise_for_status()
+          access_token = token_response.json()["access_token"]
+          drive_headers = {"Authorization": f"Bearer {access_token}"}
+
+          ref_response = requests.get(
+              f"https://www.googleapis.com/drive/v3/files/{require('REFERENCE_FILE_ID')}?alt=media&supportsAllDrives=true",
+              headers=drive_headers, timeout=120)
+          ref_response.raise_for_status()
+          reference_bytes = ref_response.content
+          if not reference_bytes or len(reference_bytes) > 5 * 1024 * 1024:
+              raise RuntimeError(f"Reference image invalid or too large: {len(reference_bytes)} bytes")
+          reference_data_url = "data:image/jpeg;base64," + base64.b64encode(reference_bytes).decode("ascii")
+
+          for scene_number, description in scenes:
+              prompt = description + " " + base_style
+              print(f"Starting Scene {scene_number}/15", flush=True)
+              response = requests.post(
+                  "https://pip-milo-flux-mcp.pipmiloimages.workers.dev/generate",
+                  headers={"Authorization": "Bearer " + require("WORKER_BEARER_TOKEN"),
+                           "Content-Type": "application/json"},
+                  json={"width": 576, "height": 1024, "prompt": prompt,
+                        "reference_images": [reference_data_url]},
+                  timeout=600)
+              if not response.ok:
+                  raise RuntimeError(f"Scene {scene_number} FLUX error HTTP {response.status_code}: {response.text[:1200]}")
+              result = response.json()
+              image_url = result.get("image_data_url")
+              if not isinstance(image_url, str) or not image_url.startswith("data:image/") or "," not in image_url:
+                  raise RuntimeError(f"Scene {scene_number}: worker returned no valid image_data_url")
+              mime, encoded = image_url.split(",", 1)
+              image_bytes = base64.b64decode(encoded, validate=True)
+              if not image_bytes:
+                  raise RuntimeError(f"Scene {scene_number}: empty image")
+              ext = "png" if "png" in mime.lower() else "jpg"
+              mime_type = "image/png" if ext == "png" else "image/jpeg"
+              filename = f"{require('EPISODE_ID')}_scene_{scene_number:02d}.{ext}"
+              boundary = "gh_" + uuid.uuid4().hex
+              metadata = json.dumps({"name": filename, "mimeType": mime_type,
+                                     "parents": [require("DRIVE_FOLDER_ID")]}).encode()
+              body = (b"--" + boundary.encode() + b"\r\n"
+                      b"Content-Type: application/json; charset=UTF-8\r\n\r\n" + metadata + b"\r\n"
+                      b"--" + boundary.encode() + b"\r\n"
+                      + f"Content-Type: {mime_type}\r\n\r\n".encode() + image_bytes + b"\r\n"
+                      b"--" + boundary.encode() + b"--")
+              upload = requests.post(
+                  "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,mimeType,webViewLink",
+                  headers={**drive_headers, "Content-Type": f"multipart/related; boundary={boundary}"},
+                  data=body, timeout=180)
+              upload.raise_for_status()
+              saved = upload.json()
+              print(json.dumps({"status": "generated_and_uploaded",
+                                "scene": scene_number, "model": result.get("model"),
+                                "reference_images_used": result.get("reference_images_used"),
+                                "drive_file_name": saved.get("name"),
+                                "drive_file_id": saved.get("id"),
+                                "drive_web_view_link": saved.get("webViewLink")}), flush=True)
+              time.sleep(2)
+
+          print("ALL_REMAINING_SCENES_GENERATED_AND_UPLOADED", flush=True)
+          PY
