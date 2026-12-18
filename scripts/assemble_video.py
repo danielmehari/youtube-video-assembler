@@ -20,10 +20,17 @@ work = Path("work")
 work.mkdir(exist_ok=True)
 
 # Support both legacy per-scene audio and the current single-track manifest.
-image_keys = [f"{episode_id}_{i}.png" for i in range(1, scene_count + 1)]
-missing_images = [key for key in image_keys if key not in assets]
+image_keys = []
+missing_images = []
+for i in range(1, scene_count + 1):
+    candidates = [f"{episode_id}_{i}.png", f"{episode_id}_{i}.jpg", f"{episode_id}_{i}.jpeg"]
+    match = next((key for key in candidates if key in assets), None)
+    if match:
+        image_keys.append(match)
+    else:
+        missing_images.append(candidates)
 if missing_images:
-    raise RuntimeError(f"Missing scene image file IDs in manifest: {missing_images}")
+    raise RuntimeError(f"Missing scene image file IDs in manifest (accepted .png/.jpg/.jpeg): {missing_images}")
 
 legacy_audio = "story.json" in assets and all((f"scene_{i}.wav" in assets or f"scene_{i}.mp3" in assets) for i in range(1, scene_count + 1))
 flat_audio = "narration.wav" in assets and "subtitles.srt" in assets
@@ -82,8 +89,14 @@ def parse_srt_cues(path):
             cues.append((srt_time_to_seconds(left), srt_time_to_seconds(right), caption))
     return cues
 
+image_paths = {}
 for i, key in enumerate(image_keys, start=1):
-    download_drive_file(assets[key], work / f"scene_{i:02d}.png")
+    extension = Path(key).suffix.lower()
+    if extension not in {".png", ".jpg", ".jpeg"}:
+        raise RuntimeError(f"Unsupported scene image extension for {key}")
+    destination = work / f"scene_{i:02d}{extension}"
+    download_drive_file(assets[key], destination)
+    image_paths[i] = destination
 
 if flat_audio and not legacy_audio:
     download_drive_file(assets["narration.wav"], work / "narration.wav")
@@ -343,7 +356,7 @@ with clips_list.open("w", encoding="utf-8") as fp:
         video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,zoompan=z='min(zoom+0.0005,1.06)':d=1:s=1080x1920:fps=30"
         clip_cmd = [
             "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
-            "-i", str(work / f"scene_{i:02d}.png"),
+            "-i", str(image_paths[i]),
             "-t", f"{duration:.6f}", "-vf", video_filter,
             "-an", "-c:v", "libx264", "-preset", "veryfast",
             "-crf", "23", "-pix_fmt", "yuv420p", str(clip)
