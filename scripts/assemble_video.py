@@ -288,80 +288,239 @@ def ass_time(seconds):
     centiseconds = total_cs % 100
     return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
 
-srt_text = (work / "subtitles.srt").read_text(encoding="utf-8-sig")
-blocks = re.split(r"\n\s*\n", srt_text.strip())
-ass_events = []
+def format_srt_timestamp(seconds):
+    milliseconds = max(0, int(round(seconds * 1000)))
+    hours = milliseconds // 3600000
+    minutes = (milliseconds // 60000) % 60
+    secs = (milliseconds // 1000) % 60
+    millis = milliseconds % 1000
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
 
-for block in blocks:
-    lines = block.splitlines()
-    if len(lines) < 3 or "-->" not in lines[1]:
-        continue
-    start_text, end_text = [part.strip() for part in lines[1].split("-->")]
-    cue_start = srt_time_to_seconds(start_text)
-    cue_end = srt_time_to_seconds(end_text)
-    raw_caption = " ".join(lines[2:]).strip()
-    words = raw_caption.upper().split()
+
+def group_aligned_words(word_items, max_words=4, pause_threshold=0.55):
+    groups = []
+    current = []
+
+    def flush():
+        if not current:
+            return
+        group_words = list(current)
+        start = max(0.0, group_words[0]["start"] - 0.03)
+        end = min(total_duration, group_words[-1]["end"] + 0.16)
+        if end <= start:
+            end = min(total_duration, start + 0.25)
+        groups.append({"start": start, "end": end, "words": group_words})
+        current.clear()
+
+    for item in word_items:
+        if not item["text"]:
+            continue
+        if current:
+            pause = item["start"] - current[-1]["end"]
+            sentence_end = bool(re.search(r"[.!?][\"')\]]?$", current[-1]["text"]))
+            if len(current) >= max_words or pause > pause_threshold or (sentence_end and len(current) >= 2):
+                flush()
+        current.append(item)
+    flush()
+    return groups
+
+
+def transcribe_word_timestamps(audio_path):
+    try:
+        from faster_whisper import WhisperModel
+        print("Starting English word-level speech alignment with Whisper base.en...")
+        model = WhisperModel("base.en", device="cpu", compute_type="int8")
+        segments, info = model.transcribe(
+            str(audio_path),
+            language="en",
+            beam_size=5,
+            word_timestamps=True,
+            vad_filter=True,
+            condition_on_previous_text=False,
+            temperature=0.0,
+        )
+        result = []
+        for segment in segments:
+            for word in (segment.words or []):
+                text = str(word.word or "").strip()
+                if not text:
+                    continue
+                start = max(0.0, float(word.start))
+                end = max(start + 0.04, float(word.end))
+                if start >= total_duration:
+                    continue
+                result.append({
+                    "start": start,
+                    "end": min(total_duration, end),
+                    "text": text,
+                })
+        result.sort(key=lambda item: item["start"])
+        if result:
+            print(f"Whisper aligned {len(result)} spoken words.")
+            return result
+        print("WARNING: Whisper returned no word timestamps; using source SRT timing.")
+    except Exception as exc:
+        print(f"WARNING: Word-level Whisper alignment unavailable ({exc}); using source SRT timing.")
+    return []
+
+
+aligned_words = transcribe_word_timestamps(work / "narration.wav")
+caption_groups = []
+
+if aligned_words:
+    caption_groups = group_aligned_words(aligned_words)
+    aligned_srt_blocks = []
+    for index, group in enumerate(caption_groups, start=1):
+        caption = " ".join(word["text"] for word in group["words"])
+        aligned_srt_blocks.append(
+            f"{index}\n{format_srt_timestamp(group['start'])} --> "
+            f"{format_srt_timestamp(group['end'])}\n{caption}"
+        )
+    (work / "subtitles.srt").write_text(
+        "\n\n".join(aligned_srt_blocks) + "\n", encoding="utf-8"
+    )
+    print(f"Created {len(caption_groups)} speech-synchronized subtitle cues.")
+else:
+    # Safe fallback: distribute words across their original SRT cue durations.
+    # This is less precise than Whisper, but still gives readable phrase-sized captions.
+    original_cues = parse_srt_cues(work / "subtitles.srt")
+    for cue_start, cue_end, caption in original_cues:
+        tokens = caption.split()
+        if not tokens:
+            continue
+        duration = max(0.05, cue_end - cue_start)
+        per_word = duration / len(tokens)
+        for offset in range(0, len(tokens), 4):
+            chunk = tokens[offset:offset + 4]
+            first_index = offset
+            last_index = offset + len(chunk) - 1
+            word_items = []
+            for local_index, token in enumerate(chunk):
+                absolute_index = first_index + local_index
+                word_items.append({
+                    "start": cue_start + absolute_index * per_word,
+                    "end": cue_start + (absolute_index + 1) * per_word,
+                    "text": token,
+                })
+            caption_groups.append({
+                "start": word_items[0]["start"],
+                "end": word_items[-1]["end"],
+                "words": word_items,
+            })
+
+# Select a caption profile from the story category. A manifest can optionally
+# override this with caption_profile: animal | emotional | crime | gta6 | gram.
+caption_profiles = {
+    "animal": {"font": "Poppins ExtraBold", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 54, "active_size": 72},
+    "emotional": {"font": "Playfair Display", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 54, "active_size": 72},
+    "crime": {"font": "Inter Black", "highlight": "&H000000FF", "animation": "reveal", "small_size": 54, "active_size": 72},
+    "gta6": {"font": "Anton", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 54, "active_size": 74},
+    "gram": {"font": "Inter Black", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 54, "active_size": 72},
+}
+category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
+profile_key = str(manifest.get("caption_profile", "")).strip().lower()
+if not profile_key:
+    if "gta" in category or "gaming" in category:
+        profile_key = "gta6"
+    elif "crime" in category or "mystery" in category:
+        profile_key = "crime"
+    elif "emotional" in category:
+        profile_key = "emotional"
+    elif "animal" in category:
+        profile_key = "animal"
+    else:
+        profile_key = "gram"
+if profile_key not in caption_profiles:
+    raise RuntimeError(f"Unknown caption_profile '{profile_key}'. Choose one of: {', '.join(caption_profiles)}")
+caption_profile = caption_profiles[profile_key]
+ass_font = caption_profile["font"]
+ass_style_bold = 1
+
+
+def ass_time(seconds):
+    total_cs = max(0, int(round(seconds * 100)))
+    hours = total_cs // 360000
+    minutes = (total_cs // 6000) % 60
+    secs = (total_cs // 100) % 60
+    centiseconds = total_cs % 100
+    return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
+
+
+ass_events = []
+stop_words = {
+    "A", "AN", "AND", "ARE", "AS", "AT", "BE", "BY", "FOR", "FROM",
+    "HE", "HER", "HIS", "IN", "INTO", "IS", "IT", "ITS", "OF", "ON",
+    "OR", "SHE", "THE", "THEIR", "THEM", "THEN", "THEY", "THIS", "TO",
+    "WAS", "WE", "WERE", "WITH"
+}
+
+for group in caption_groups:
+    group_words = group["words"]
+    words = [item["text"].upper() for item in group_words]
     if not words:
         continue
 
-    # Four words per caption; reveal one word at a time with a soft fade.
-    cue_duration = max(0.05, cue_end - cue_start)
-    groups = [words[i:i + 4] for i in range(0, len(words), 4)]
-    group_duration = cue_duration / len(groups)
+    choices = [
+        (i, word.strip('.,!?;:"\\''))
+        for i, word in enumerate(words)
+        if word.strip('.,!?;:"\\'').upper() not in stop_words
+    ]
+    emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
 
-    for group_index, group in enumerate(groups):
-        group_start = cue_start + group_index * group_duration
-        group_end = cue_end if group_index == len(groups) - 1 else cue_start + (group_index + 1) * group_duration
-        word_count = len(group)
+    lines = [words[:2], words[2:]]
+    lines = [line for line in lines if line]
+    group_start = group["start"]
+    group_end = group["end"]
 
-        # Keep the chosen keyword emphasized throughout; all other words stay small.
-        small_size = caption_profile["small_size"]
-        active_size = caption_profile["active_size"]
-        stop_words = {'A','AN','AND','ARE','AS','AT','BE','BY','FOR','FROM','HE','HER','HIS','IN','INTO','IS','IT','ITS','OF','ON','OR','SHE','THE','THEIR','THEM','THEN','THEY','THIS','TO','WAS','WE','WERE','WITH'}
-        choices = [(i, w.strip('.,!?;:')) for i, w in enumerate(group) if w.strip('.,!?;:').upper() not in stop_words]
-        emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(group)-1
-        lines = [group[:2], group[2:]]
-        lines = [line for line in lines if line]
+    # The new word appears at its detected spoken start time. Earlier words
+    # remain visible until the next word arrives, keeping captions in sync.
+    for reveal_index, word_item in enumerate(group_words):
+        stage_start = max(group_start, word_item["start"])
+        if reveal_index < len(group_words) - 1:
+            stage_end = min(group_end, group_words[reveal_index + 1]["start"])
+        else:
+            stage_end = group_end
+        if stage_end <= stage_start:
+            stage_end = min(group_end, stage_start + 0.08)
+        if stage_end <= stage_start:
+            continue
+        fade_ms = min(160, max(70, round((stage_end - stage_start) * 300)))
 
-        # Each stage replaces the previous stage: earlier words remain visible,
-        # while only the newly arriving word fades from transparent to opaque.
-        for reveal_index in range(word_count):
-            stage_start = group_start + (group_end - group_start) * reveal_index / word_count
-            stage_end = group_start + (group_end - group_start) * (reveal_index + 1) / word_count
-            if reveal_index == word_count - 1:
-                stage_end = group_end
-            fade_ms = min(180, max(90, round((stage_end - stage_start) * 650)))
-            offset = 0
-            for line_index, line in enumerate(lines):
-                y = 1585 if len(lines) == 2 and line_index == 0 else 1660
-                rendered = []
-                for word in line:
-                    global_index = offset
-                    offset += 1
-                    if global_index > reveal_index:
-                        continue
-                    safe_word = word.replace('{', r'\{').replace('}', r'\}')
-                    size = active_size if global_index == emphasis_index else small_size
-                    color = caption_profile["highlight"] if global_index == emphasis_index else "&H00FFFFFF"
-                    if global_index == reveal_index:
-                        animation = caption_profile["animation"]
-                        if animation == "bounce":
-                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx88\fscy88'
-                                     + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
-                        elif animation == "pop":
-                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\fscx125\fscy125'
-                                     + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
-                        elif animation == "reveal":
-                            style = (r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&'
-                                     + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
-                        else:
-                            style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+        offset = 0
+        for line_index, line in enumerate(lines):
+            y = 1555 if len(lines) == 2 and line_index == 0 else 1640
+            rendered = []
+            for word in line:
+                global_index = offset
+                offset += 1
+                if global_index > reveal_index:
+                    continue
+                safe_word = word.replace("{", r"\{").replace("}", r"\}")
+                size = caption_profile["active_size"] if global_index == emphasis_index else caption_profile["small_size"]
+                color = caption_profile["highlight"] if global_index == emphasis_index else "&H00FFFFFF"
+                if global_index == reveal_index:
+                    animation = caption_profile["animation"]
+                    if animation == "bounce":
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\fscx88\fscy88'
+                                 + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
+                    elif animation == "pop":
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\fscx125\fscy125'
+                                 + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
+                    elif animation == "reveal":
+                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&'
+                                 + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
                     else:
-                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord2\shad3\alpha&H00&\fscx100\fscy100}'
-                    rendered.append(style + safe_word)
-                if rendered:
-                    pos = r'{\an5\pos(540,' + str(y) + r')}'
-                    ass_events.append(f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,' + pos + ' '.join(rendered))
+                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                else:
+                    style = r'{\fs' + str(size) + r'\c' + color + r'\bord3\shad4\alpha&H00&\fscx100\fscy100}'
+                rendered.append(style + safe_word)
+            if rendered:
+                pos = r'{\an5\pos(540,' + str(y) + r')}'
+                ass_events.append(
+                    f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,'
+                    + pos + ' '.join(rendered)
+                )
+
 ass_header = f"""[Script Info]
 Title: Story-aware caption profile renderer
 ScriptType: v4.00+
