@@ -1,0 +1,96 @@
+name: Test Digen Image Generation
+
+on:
+  workflow_dispatch:
+    inputs:
+      prompt:
+        description: "Image prompt to send to Digen"
+        required: true
+        type: string
+        default: "Create a high-quality vertical 9:16 storybook illustration of a small red-orange squirrel wearing a green vest, standing in a lush forest clearing at golden sunrise. Rich detailed natural background, expressive character, cinematic lighting, clean composition. Generate one image only."
+
+permissions:
+  contents: read
+
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install requests
+        run: python -m pip install requests
+
+      - name: Generate image through Digen Agent API
+        env:
+          DIGEN_API_KEY: ${{ secrets.DIGEN }}
+          IMAGE_PROMPT: ${{ inputs.prompt }}
+        run: |
+          python - <<'PY'
+          import os, json, time, requests
+
+          key = os.environ.get("DIGEN_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("Missing GitHub Actions secret: DIGEN")
+          base = "https://api.digen.ai/v2/gateway/agent/openapi/v1"
+          headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+
+          c = requests.post(base + "/conversations?workflow=skill_agent",
+                            headers=headers, json={"client_env":{"language":"en-US","timezone":"UTC"}},
+                            timeout=60)
+          c.raise_for_status()
+          conversation_id = c.json().get("conversation_id")
+          if not conversation_id:
+              raise RuntimeError("Digen did not return conversation_id: " + c.text[:1000])
+
+          prompt = ("Generate exactly ONE image from this prompt. Do not create a video, storyboard, "
+                    "or multiple images. Return the generated image as an image asset in this Digen "
+                    "conversation, and preserve the prompt details accurately.\n\n"
+                    + os.environ["IMAGE_PROMPT"])
+
+          r = requests.post(base + "/chat",
+                            headers=headers,
+                            json={"conversation_id":conversation_id,
+                                  "workflow":"skill_agent",
+                                  "blocks":[{"type":"text","content":prompt}]},
+                            stream=True, timeout=(60, 1200))
+          r.raise_for_status()
+          task_id = r.headers.get("X-Task-Id")
+          last_seq = 0
+          done = False
+          for line in r.iter_lines(decode_unicode=True):
+              if not line:
+                  continue
+              if line.startswith("data:"):
+                  raw = line[5:].strip()
+                  try:
+                      event = json.loads(raw)
+                  except Exception:
+                      continue
+                  if isinstance(event, dict):
+                      seq = event.get("sequence") or event.get("seq")
+                      if isinstance(seq, int):
+                          last_seq = max(last_seq, seq)
+                      kind = event.get("type") or event.get("event")
+                      if kind == "done" or event.get("done") is True:
+                          done = True
+              if done:
+                  break
+          r.close()
+
+          time.sleep(2)
+          m = requests.get(base + f"/conversations/{conversation_id}/messages",
+                           headers=headers, params={"limit":30}, timeout=90)
+          m.raise_for_status()
+          data = m.json()
+          print("DIGEN_CONVERSATION_ID=" + conversation_id)
+          print("DIGEN_TASK_ID=" + str(task_id or "not-returned"))
+          print("DIGEN_LAST_SEQUENCE=" + str(last_seq))
+          print("=== DIGEN FINAL MESSAGES / IMAGE ASSETS ===")
+          print(json.dumps(data, ensure_ascii=False, indent=2)[:24000])
+          print("If the response contains an image URL or asset ID, use it to inspect the generated image.")
+          PY
