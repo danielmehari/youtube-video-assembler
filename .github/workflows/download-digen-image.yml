@@ -1,0 +1,103 @@
+name: Download Existing Digen Image
+
+on:
+  workflow_dispatch:
+    inputs:
+      conversation_id:
+        description: "Existing Digen conversation ID"
+        required: true
+        type: string
+        default: "84407620-afd6-4c36-931a-a700d86f5bf7"
+      asset_id:
+        description: "Existing Digen image asset ID"
+        required: true
+        type: string
+        default: "image_5r3yy5s7"
+
+permissions:
+  contents: read
+
+jobs:
+  download:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Resolve and download Digen image
+        env:
+          DIGEN_API_KEY: ${{ secrets.DIGEN }}
+          CONVERSATION_ID: ${{ inputs.conversation_id }}
+          ASSET_ID: ${{ inputs.asset_id }}
+        run: |
+          python - <<'PY'
+          import os, json, requests
+
+          base = "https://api.digen.ai/v2/gateway/agent/openapi/v1"
+          key = os.environ["DIGEN_API_KEY"].strip()
+          if not key:
+              raise SystemExit("Missing GitHub Actions secret: DIGEN")
+          headers = {"Authorization": "Bearer " + key, "Content-Type": "application/json"}
+
+          asset_id = os.environ["ASSET_ID"].strip()
+          resp = requests.post(
+              base + "/assets/presigned-urls",
+              headers=headers,
+              json={"items": [{"asset_id": asset_id}]},
+              timeout=60
+          )
+          if not resp.ok:
+              raise SystemExit(f"Presigned URL request failed: HTTP {resp.status_code}: {resp.text[:2000]}")
+          data = resp.json()
+          print("Presigned URL API response (URL redacted):")
+          safe = json.loads(json.dumps(data))
+          def redact(obj):
+              if isinstance(obj, dict):
+                  for k, v in list(obj.items()):
+                      if isinstance(v, str) and ("url" in k.lower() or v.startswith("http")):
+                          obj[k] = "[URL REDACTED]"
+                      else:
+                          redact(v)
+              elif isinstance(obj, list):
+                  for v in obj: redact(v)
+          redact(safe)
+          print(json.dumps(safe, indent=2))
+
+          def find_url(obj):
+              if isinstance(obj, dict):
+                  for k, v in obj.items():
+                      if isinstance(v, str) and k.lower() in ("url", "download_url", "presigned_url", "signed_url"):
+                          return v
+                  for v in obj.values():
+                      found = find_url(v)
+                      if found: return found
+              elif isinstance(obj, list):
+                  for v in obj:
+                      found = find_url(v)
+                      if found: return found
+              return None
+
+          url = find_url(data)
+          if not url:
+              raise SystemExit("No download URL found in Digen presigned-urls response; inspect the response above.")
+          image = requests.get(url, timeout=120)
+          image.raise_for_status()
+          content_type = image.headers.get("Content-Type", "")
+          if not content_type.startswith("image/"):
+              raise SystemExit(f"Expected image but received Content-Type: {content_type}")
+          with open("digen-image.jpg", "wb") as f:
+              f.write(image.content)
+          print(f"Downloaded image bytes: {len(image.content)}")
+          print(f"Image content type: {content_type}")
+          PY
+
+      - name: Upload image as GitHub artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: digen-generated-image
+          path: digen-image.jpg
+          if-no-files-found: error
+          retention-days: 7
