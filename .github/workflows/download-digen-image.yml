@@ -69,23 +69,39 @@ jobs:
           redact(safe)
           print(json.dumps(safe, indent=2))
 
-          def find_url(obj):
-              if isinstance(obj, dict):
-                  for k, v in obj.items():
-                      if isinstance(v, str) and k.lower() in ("url", "download_url", "presigned_url", "signed_url"):
-                          return v
-                  for v in obj.values():
-                      found = find_url(v)
-                      if found: return found
-              elif isinstance(obj, list):
-                  for v in obj:
-                      found = find_url(v)
-                      if found: return found
-              return None
+          results = data.get("results") or []
+          asset_result = next(
+              (item for item in results if item.get("asset_id") == asset_id),
+              results[0] if results else None
+          )
+          if not asset_result:
+              raise SystemExit("Digen response contained no asset results.")
+          if asset_result.get("error"):
+              raise SystemExit(
+                  "Digen could not resolve this asset: "
+                  + str(asset_result.get("error"))
+                  + " ("
+                  + str(asset_result.get("error_code") or "no error code")
+                  + ")"
+              )
 
-          url = find_url(data)
+          # The API returns provider URLs under results[].urls.<provider>,
+          # not as a flat "url" field. Prefer the Wasabi URL if present.
+          provider_urls = asset_result.get("urls") or {}
+          url = provider_urls.get("wasabi")
           if not url:
-              raise SystemExit("No download URL found in Digen presigned-urls response; inspect the response above.")
+              url = next(
+                  (value for value in provider_urls.values()
+                   if isinstance(value, str) and value.startswith("https://")),
+                  None
+              )
+          if not url:
+              raise SystemExit(
+                  "No image URL found in results[].urls. "
+                  "Available provider names: " + ", ".join(provider_urls.keys())
+              )
+          print("Resolved image URL from provider: " +
+                next((name for name, value in provider_urls.items() if value == url), "unknown"))
           image = requests.get(url, timeout=120)
           image.raise_for_status()
           content_type = image.headers.get("Content-Type", "")
