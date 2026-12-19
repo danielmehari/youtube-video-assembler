@@ -49,7 +49,7 @@ jobs:
           resp = requests.post(
               base + "/assets/presigned-urls",
               headers=headers,
-              json={"items": [{"asset_id": asset_id}]},
+              json={"items": [{"asset_id": asset_id, "providers": ["aws", "wasabi"]}]},
               timeout=60
           )
           if not resp.ok:
