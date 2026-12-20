@@ -254,14 +254,36 @@ def make_background_music(path, category, duration, sample_rate=22050):
 make_background_music(work / "background_music.wav", manifest.get("category", "general"), duration=total_duration)
 
 
-# Select a caption profile from the story category. A manifest can optionally
-# override this with caption_profile: animal | emotional | crime | gta6 | gram.
+# ---------------------------------------------------------------------------
+# Caption looks, one per story type.
+#
+#   layout "gram"   = copy of the Revid "Gram" caption preset: Inter Black, white,
+#                     UPPERCASE, soft drop shadow, left aligned, 2 lines, words fade in
+#                     one by one. No coloured highlight word.
+#   layout "center" = centred captions with one larger highlighted word.
+#
+# A manifest can optionally override the look with caption_profile:
+# animal | emotional | crime | gta6 | gram
+# ---------------------------------------------------------------------------
+GRAM_LOOK = {
+    "layout": "gram", "font": "Inter Black", "bold": 0, "highlight": None,
+    "animation": "fade", "small_size": 66, "active_size": 66,
+}
 caption_profiles = {
-    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 60},
-    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
-    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 60},
-    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 62},
-    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
+    "animal": dict(GRAM_LOOK),
+    "gram": dict(GRAM_LOOK),
+    "emotional": {
+        "layout": "center", "font": "Playfair Display", "bold": 1, "highlight": "&H0000D7FF",
+        "animation": "fade", "small_size": 46, "active_size": 64,
+    },
+    "crime": {
+        "layout": "center", "font": "Anton", "bold": 0, "highlight": "&H000000FF",
+        "animation": "reveal", "small_size": 50, "active_size": 68,
+    },
+    "gta6": {
+        "layout": "center", "font": "Poppins ExtraBold", "bold": 0, "highlight": "&H0000D7FF",
+        "animation": "pop", "small_size": 44, "active_size": 62,
+    },
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -279,8 +301,23 @@ if not profile_key:
 if profile_key not in caption_profiles:
     raise RuntimeError(f"Unknown caption_profile '{profile_key}'. Choose one of: {', '.join(caption_profiles)}")
 caption_profile = caption_profiles[profile_key]
-ass_font = caption_profile["font"]
-ass_style_bold = 0
+
+
+def pick_installed_font(wanted, fallback="DejaVu Sans"):
+    """Return the wanted font when this runner has it, otherwise a safe fallback."""
+    try:
+        listing = subprocess.run(["fc-list", ":", "family"], capture_output=True, text=True, check=True).stdout.lower()
+    except Exception:
+        return fallback, False
+    if wanted.lower() in listing:
+        return wanted, True
+    return fallback, False
+
+
+ass_font, font_found = pick_installed_font(caption_profile["font"])
+ass_style_bold = caption_profile["bold"] if font_found else 1
+print(f"Caption look '{profile_key}': font '{ass_font}' ({'installed' if font_found else 'FALLBACK, wanted ' + caption_profile['font']}).")
+
 
 def ass_time(seconds):
     total_cs = max(0, int(round(seconds * 100)))
@@ -412,43 +449,6 @@ else:
                 "words": word_items,
             })
 
-# Select a caption profile from the story category. A manifest can optionally
-# override this with caption_profile: animal | emotional | crime | gta6 | gram.
-caption_profiles = {
-    "animal": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "bounce", "small_size": 44, "active_size": 60},
-    "emotional": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
-    "crime": {"font": "DejaVu Sans", "highlight": "&H000000FF", "animation": "reveal", "small_size": 44, "active_size": 60},
-    "gta6": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "pop", "small_size": 44, "active_size": 62},
-    "gram": {"font": "DejaVu Sans", "highlight": "&H0000D7FF", "animation": "fade", "small_size": 44, "active_size": 60},
-}
-category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
-profile_key = str(manifest.get("caption_profile", "")).strip().lower()
-if not profile_key:
-    if "gta" in category or "gaming" in category:
-        profile_key = "gta6"
-    elif "crime" in category or "mystery" in category:
-        profile_key = "crime"
-    elif "emotional" in category:
-        profile_key = "emotional"
-    elif "animal" in category:
-        profile_key = "animal"
-    else:
-        profile_key = "gram"
-if profile_key not in caption_profiles:
-    raise RuntimeError(f"Unknown caption_profile '{profile_key}'. Choose one of: {', '.join(caption_profiles)}")
-caption_profile = caption_profiles[profile_key]
-ass_font = caption_profile["font"]
-ass_style_bold = 1
-
-
-def ass_time(seconds):
-    total_cs = max(0, int(round(seconds * 100)))
-    hours = total_cs // 360000
-    minutes = (total_cs // 6000) % 60
-    secs = (total_cs // 100) % 60
-    centiseconds = total_cs % 100
-    return f"{hours}:{minutes:02d}:{secs:02d}.{centiseconds:02d}"
-
 
 ass_events = []
 stop_words = {
@@ -457,6 +457,7 @@ stop_words = {
     "OR", "SHE", "THE", "THEIR", "THEM", "THEN", "THEY", "THIS", "TO",
     "WAS", "WE", "WERE", "WITH"
 }
+is_gram_layout = caption_profile["layout"] == "gram"
 
 for group in caption_groups:
     group_words = group["words"]
@@ -464,12 +465,15 @@ for group in caption_groups:
     if not words:
         continue
 
-    choices = [
-        (i, word.strip(".,!?;:\"'"))
-        for i, word in enumerate(words)
-        if word.strip(".,!?;:\"'").upper() not in stop_words
-    ]
-    emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
+    if is_gram_layout:
+        emphasis_index = -1  # Revid Gram has no highlighted word.
+    else:
+        choices = [
+            (i, word.strip(".,!?;:\"'"))
+            for i, word in enumerate(words)
+            if word.strip(".,!?;:\"'").upper() not in stop_words
+        ]
+        emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
 
     lines = [words[:2], words[2:]]
     lines = [line for line in lines if line]
@@ -492,7 +496,11 @@ for group in caption_groups:
 
         offset = 0
         for line_index, line in enumerate(lines):
-            y = 1555 if len(lines) == 2 and line_index == 0 else 1640
+            if is_gram_layout:
+                # Revid Gram: left aligned block, lower third of the frame.
+                y = (1364 + 80 * line_index) if len(lines) == 2 else 1390
+            else:
+                y = 1555 if len(lines) == 2 and line_index == 0 else 1640
             rendered = []
             for word in line:
                 global_index = offset
@@ -500,26 +508,31 @@ for group in caption_groups:
                 if global_index > reveal_index:
                     continue
                 safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                size = caption_profile["active_size"] if global_index == emphasis_index else caption_profile["small_size"]
-                color = caption_profile["highlight"] if global_index == emphasis_index else "&H00FFFFFF"
+                is_emphasis = global_index == emphasis_index
+                size = caption_profile["active_size"] if is_emphasis else caption_profile["small_size"]
+                color = caption_profile["highlight"] if is_emphasis else "&H00FFFFFF"
+                edge = r'\bord0\shad3\4c&H000000&\4a&H55&\blur1' if is_gram_layout else r'\bord4\shad2'
                 if global_index == reveal_index:
                     animation = caption_profile["animation"]
                     if animation == "bounce":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\fscx88\fscy88'
+                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\fscx88\fscy88'
                                  + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "pop":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\fscx125\fscy125'
+                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\fscx125\fscy125'
                                  + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "reveal":
-                        style = (r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&'
+                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&'
                                  + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
                     else:
-                        style = r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                        style = r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
                 else:
-                    style = r'{\fs' + str(size) + r'\c' + color + r'\bord4\shad2\alpha&H00&\fscx100\fscy100}'
+                    style = r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&H00&\fscx100\fscy100}'
                 rendered.append(style + safe_word)
             if rendered:
-                pos = r'{\an5\pos(540,' + str(y) + r')}'
+                if is_gram_layout:
+                    pos = r'{\an4\pos(110,' + str(y) + r')}'
+                else:
+                    pos = r'{\an5\pos(540,' + str(y) + r')}'
                 ass_events.append(
                     f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,'
                     + pos + ' '.join(rendered)
@@ -548,12 +561,13 @@ with clips_list.open("w", encoding="utf-8") as fp:
     for i, duration in enumerate(scene_durations, start=1):
         clip = work / f"scene_clip_{i:02d}.mp4"
         video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,zoompan=z='min(zoom+0.0005,1.06)':d=1:s=1080x1920:fps=30"
+        # CRF 12 is visually lossless for the intermediate clips and much smaller than CRF 0.
         clip_cmd = [
             "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
             "-i", str(image_paths[i]),
             "-t", f"{duration:.6f}", "-vf", video_filter,
-            "-an", "-c:v", "libx264", "-preset", "ultrafast",
-            "-crf", "0", "-pix_fmt", "yuv420p", str(clip)
+            "-an", "-c:v", "libx264", "-preset", "veryfast",
+            "-crf", "12", "-pix_fmt", "yuv420p", str(clip)
         ]
         subprocess.run(clip_cmd, check=True)
         fp.write(f"file '{clip.resolve().as_posix()}'\n")
@@ -620,5 +634,3 @@ print(json.dumps({
     "drive_file_name": uploaded.get("name"),
     "drive_web_view_link": uploaded.get("webViewLink"),
 }))
-
-# Gram caption renderer deployed; this push also starts the cloud render.
