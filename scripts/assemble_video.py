@@ -257,33 +257,21 @@ make_background_music(work / "background_music.wav", manifest.get("category", "g
 # ---------------------------------------------------------------------------
 # Caption looks, one per story type.
 #
-#   layout "gram"   = copy of the Revid "Gram" caption preset: Inter Black, white,
-#                     UPPERCASE, soft drop shadow, left aligned, 2 lines, words fade in
-#                     one by one. No coloured highlight word.
-#   layout "center" = centred captions with one larger highlighted word.
+# Every look uses the Revid "Gram" geometry: UPPERCASE, left aligned block in the
+# lower third, soft drop shadow, words fade in one by one, two words per line.
+# What changes per story type is the font (and an optional accent colour for the
+# most important word of each caption).
 #
 # A manifest can optionally override the look with caption_profile:
 # animal | emotional | crime | gta6 | gram
 # ---------------------------------------------------------------------------
-GRAM_LOOK = {
-    "layout": "gram", "font": "Inter Black", "bold": 0, "highlight": None,
-    "animation": "fade", "small_size": 66, "active_size": 66,
-}
+GRAM_LOOK = {"font": "Inter Black", "bold": 0, "accent": None, "animation": "fade", "size": 66}
 caption_profiles = {
-    "animal": dict(GRAM_LOOK),
+    "animal": dict(GRAM_LOOK),   # exact Revid Gram look
     "gram": dict(GRAM_LOOK),
-    "emotional": {
-        "layout": "center", "font": "Playfair Display", "bold": 1, "highlight": "&H0000D7FF",
-        "animation": "fade", "small_size": 46, "active_size": 64,
-    },
-    "crime": {
-        "layout": "center", "font": "Anton", "bold": 0, "highlight": "&H000000FF",
-        "animation": "reveal", "small_size": 50, "active_size": 68,
-    },
-    "gta6": {
-        "layout": "center", "font": "Poppins ExtraBold", "bold": 0, "highlight": "&H0000D7FF",
-        "animation": "pop", "small_size": 44, "active_size": 62,
-    },
+    "emotional": {"font": "Playfair Display", "bold": 1, "accent": "&H0059D8FF", "animation": "fade", "size": 72},
+    "crime": {"font": "Anton", "bold": 0, "accent": "&H003C3CFF", "animation": "reveal", "size": 80},
+    "gta6": {"font": "Poppins ExtraBold", "bold": 0, "accent": "&H0000D7FF", "animation": "pop", "size": 62},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -459,7 +447,10 @@ stop_words = {
     "OR", "SHE", "THE", "THEIR", "THEM", "THEN", "THEY", "THIS", "TO",
     "WAS", "WE", "WERE", "WITH"
 }
-is_gram_layout = caption_profile["layout"] == "gram"
+font_size = caption_profile["size"]
+accent = caption_profile["accent"]
+line_gap = round(font_size * 1.22)
+edge = r'\bord0\shad3\4c&H000000&\4a&H55&\blur1'
 
 for group in caption_groups:
     group_words = group["words"]
@@ -467,9 +458,8 @@ for group in caption_groups:
     if not words:
         continue
 
-    if is_gram_layout:
-        emphasis_index = -1  # Revid Gram has no highlighted word.
-    else:
+    emphasis_index = -1
+    if accent:
         choices = [
             (i, word.strip(".,!?;:\"'"))
             for i, word in enumerate(words)
@@ -498,11 +488,8 @@ for group in caption_groups:
 
         offset = 0
         for line_index, line in enumerate(lines):
-            if is_gram_layout:
-                # Revid Gram: left aligned block, lower third of the frame.
-                y = (1364 + 80 * line_index) if len(lines) == 2 else 1390
-            else:
-                y = 1555 if len(lines) == 2 and line_index == 0 else 1640
+            # Block is centred around y=1390 (about 72% of the frame height, like Revid).
+            y = round(1390 + (line_index - (len(lines) - 1) / 2) * line_gap)
             rendered = []
             for word in line:
                 global_index = offset
@@ -510,31 +497,22 @@ for group in caption_groups:
                 if global_index > reveal_index:
                     continue
                 safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                is_emphasis = global_index == emphasis_index
-                size = caption_profile["active_size"] if is_emphasis else caption_profile["small_size"]
-                color = caption_profile["highlight"] if is_emphasis else "&H00FFFFFF"
-                edge = r'\bord0\shad3\4c&H000000&\4a&H55&\blur1' if is_gram_layout else r'\bord4\shad2'
+                color = accent if (accent and global_index == emphasis_index) else "&H00FFFFFF"
+                base = r'{\fs' + str(font_size) + r'\c' + color + edge
                 if global_index == reveal_index:
                     animation = caption_profile["animation"]
-                    if animation == "bounce":
-                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\fscx88\fscy88'
-                                 + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
-                    elif animation == "pop":
-                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\fscx125\fscy125'
+                    if animation == "pop":
+                        style = (base + r'\alpha&HFF&\fscx125\fscy125'
                                  + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "reveal":
-                        style = (r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&'
-                                 + r'\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}')
+                        style = base + r'\alpha&HFF&\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}'
                     else:
-                        style = r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                        style = base + r'\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
                 else:
-                    style = r'{\fs' + str(size) + r'\c' + color + edge + r'\alpha&H00&\fscx100\fscy100}'
+                    style = base + r'\alpha&H00&\fscx100\fscy100}'
                 rendered.append(style + safe_word)
             if rendered:
-                if is_gram_layout:
-                    pos = r'{\an4\pos(110,' + str(y) + r')}'
-                else:
-                    pos = r'{\an5\pos(540,' + str(y) + r')}'
+                pos = r'{\an4\pos(110,' + str(y) + r')}'
                 ass_events.append(
                     f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,'
                     + pos + ' '.join(rendered)
@@ -558,14 +536,44 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 (work / "subtitles.ass").write_text(ass_header + "\n".join(ass_events) + "\n", encoding="utf-8")
 
 
+FPS = 30
+
+
+def motion_filter(scene_number, duration, seed):
+    """Slow camera move for one still image. Seven different moves are rotated so that
+    neighbouring scenes never move the same way (Revid uses a different move per image)."""
+    frames = max(2, round(duration * FPS))
+    p = f"(on/{frames - 1})"
+    centre_x = "(iw-iw/zoom)/2"
+    centre_y = "(ih-ih/zoom)/2"
+    moves = [
+        ("push in",        f"1.0+0.10*{p}",  centre_x,                       centre_y),
+        ("pan right",      "1.10",           f"(iw-iw/zoom)*{p}",            centre_y),
+        ("pull out",       f"1.10-0.10*{p}", centre_x,                       centre_y),
+        ("pan left",       "1.10",           f"(iw-iw/zoom)*(1-{p})",        centre_y),
+        ("drift up",       "1.10",           centre_x,                       f"(ih-ih/zoom)*(1-{p})"),
+        ("diagonal push",  f"1.0+0.12*{p}",  "(iw-iw/zoom)*0.7",             "(ih-ih/zoom)*0.3"),
+        ("drift down",     "1.10",           centre_x,                       f"(ih-ih/zoom)*{p}"),
+    ]
+    name, z, x, y = moves[(seed + scene_number * 3) % len(moves)]
+    # Work on a 2x upscaled picture so the slow move stays smooth (no pixel jitter).
+    video_filter = (
+        "scale=2160:3840:force_original_aspect_ratio=increase:flags=lanczos,crop=2160:3840,setsar=1,"
+        f"zoompan=z='{z}':x='{x}':y='{y}':d=1:s=1080x1920:fps={FPS}"
+    )
+    return name, video_filter
+
+
+motion_seed = sum(ord(ch) for ch in str(episode_id)) % 7
 clips_list = work / "clips.txt"
 with clips_list.open("w", encoding="utf-8") as fp:
     for i, duration in enumerate(scene_durations, start=1):
         clip = work / f"scene_clip_{i:02d}.mp4"
-        video_filter = "scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,zoompan=z='min(zoom+0.0005,1.06)':d=1:s=1080x1920:fps=30"
+        move_name, video_filter = motion_filter(i, duration, motion_seed)
+        print(f"Scene {i}: {move_name}")
         # CRF 12 is visually lossless for the intermediate clips and much smaller than CRF 0.
         clip_cmd = [
-            "ffmpeg", "-y", "-loop", "1", "-framerate", "30",
+            "ffmpeg", "-y", "-loop", "1", "-framerate", str(FPS),
             "-i", str(image_paths[i]),
             "-t", f"{duration:.6f}", "-vf", video_filter,
             "-an", "-c:v", "libx264", "-preset", "veryfast",
@@ -597,7 +605,8 @@ cmd = [
 subprocess.run(cmd, check=True)
 
 # Upload using the same user OAuth access token used for downloads.
-folder_id = os.environ["OUTPUT_DRIVE_FOLDER_ID"]
+# The final video goes into the episode's own Drive folder when the manifest names one.
+folder_id = manifest.get("output_folder_id") or os.environ["OUTPUT_DRIVE_FOLDER_ID"]
 boundary = "chatgpt_" + uuid.uuid4().hex
 metadata = json.dumps({
     "name": f"{episode_id}_final_revised.mp4",
