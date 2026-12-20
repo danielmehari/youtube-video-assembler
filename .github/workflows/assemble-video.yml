@@ -22,19 +22,39 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Install FFmpeg, subtitle fonts, and Python dependencies
+      - name: Install FFmpeg and base fonts
         run: |
           sudo apt-get update
           sudo apt-get install -y ffmpeg fonts-dejavu-core fonts-inter curl
-          sudo mkdir -p /usr/local/share/fonts/custom
-          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf" -o /usr/local/share/fonts/custom/Poppins-ExtraBold.ttf
-          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf" -o /usr/local/share/fonts/custom/PlayfairDisplay.ttf
-          sudo curl -fsSL "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf" -o /usr/local/share/fonts/custom/Anton-Regular.ttf
-          sudo fc-cache -f
+      - name: Restore cached caption fonts
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts/custom
+          key: caption-fonts-v1
+      - name: Download caption fonts (only when not cached)
+        run: |
+          mkdir -p ~/.local/share/fonts/custom
+          cd ~/.local/share/fonts/custom
+          get_font() {
+            if [ ! -s "$1" ]; then
+              curl -fsSL "$2" -o "$1" || { echo "WARNING: could not download $1; the renderer will use a fallback font"; rm -f "$1"; }
+            fi
+          }
+          get_font Poppins-ExtraBold.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf"
+          get_font PlayfairDisplay.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf"
+          get_font Anton-Regular.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf"
+          fc-cache -f
           fc-match "Inter Black"
           fc-match "Poppins ExtraBold"
           fc-match "Playfair Display"
           fc-match "Anton"
+      - name: Restore cached Whisper model
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: whisper-base-en-v1
+      - name: Install Python dependencies
+        run: |
           python -m pip install --upgrade pip
           python -m pip install requests faster-whisper==1.1.1
       - name: Download Drive assets, render MP4, and upload to Drive
