@@ -7,7 +7,29 @@ import math
 import wave
 import struct
 import re
+import sys
+import traceback
 from pathlib import Path
+
+
+# Show the real reason when an ffmpeg command fails (ffmpeg writes it to stderr).
+_real_run = subprocess.run
+
+
+def _run(cmd, *args, **kwargs):
+    if kwargs.get("check") and not kwargs.get("capture_output") and isinstance(cmd, list) and cmd and cmd[0] == "ffmpeg":
+        kwargs2 = dict(kwargs)
+        kwargs2.update({"capture_output": True, "text": True, "check": False})
+        result = _real_run(cmd, *args, **kwargs2)
+        if result.returncode != 0:
+            raise RuntimeError(
+                f"ffmpeg failed (exit {result.returncode}).\nCOMMAND: {' '.join(str(c) for c in cmd)[:900]}\nSTDERR TAIL:\n{result.stderr[-2500:]}"
+            )
+        return result
+    return _real_run(cmd, *args, **kwargs)
+
+
+subprocess.run = _run
 
 
 manifest = json.loads(os.environ["ASSETS_MANIFEST"])
@@ -51,6 +73,32 @@ if not token_response.ok:
 user_access_token = token_response.json()["access_token"]
 session = requests.Session()
 session.headers.update({"Authorization": f"Bearer {user_access_token}"})
+
+
+def _report_failure(exc_type, exc, tb):
+    """Write the error into the episode's Drive folder so it can be read without GitHub logs."""
+    text = "".join(traceback.format_exception(exc_type, exc, tb))
+    sys.stderr.write(text)
+    try:
+        target = manifest.get("output_folder_id") or os.environ["OUTPUT_DRIVE_FOLDER_ID"]
+        boundary = "err_" + uuid.uuid4().hex
+        meta = json.dumps({"name": f"{episode_id}_render_error.txt", "mimeType": "text/plain", "parents": [target]}).encode("utf-8")
+        body = (
+            b"--" + boundary.encode() + b"\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n" + meta
+            + b"\r\n--" + boundary.encode() + b"\r\nContent-Type: text/plain\r\n\r\n" + text.encode("utf-8")
+            + b"\r\n--" + boundary.encode() + b"--"
+        )
+        requests.post(
+            "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true",
+            data=body,
+            headers={"Authorization": f"Bearer {user_access_token}", "Content-Type": f"multipart/related; boundary={boundary}"},
+            timeout=120,
+        )
+    except Exception as report_error:
+        sys.stderr.write(f"Could not write the error report to Drive: {report_error}\n")
+
+
+sys.excepthook = _report_failure
 
 def download_drive_file(file_id, destination):
     url = f"https://www.googleapis.com/drive/v3/files/{file_id}?alt=media&supportsAllDrives=true"
