@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: read
+  issues: write
 
 jobs:
   assemble:
@@ -64,7 +65,21 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-        run: python scripts/assemble_video.py
+        run: |
+          set -o pipefail
+          python scripts/assemble_video.py 2>&1 | tee render.log
+      - name: Open an issue with the error when the render fails
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tail -n 70 render.log > issue_tail.txt 2>/dev/null || echo "No render log was written; a step before the render failed." > issue_tail.txt
+          {
+            echo "The video render failed. Last lines of the log:"
+            echo
+            cat issue_tail.txt
+          } > issue_body.txt
+          gh issue create --repo "${{ github.repository }}" --title "Render failed: ${{ fromJSON(inputs.assets_manifest).episode_id }}" --body-file issue_body.txt
       - name: Save rendered MP4 as workflow artifact
         if: always()
         uses: actions/upload-artifact@v4
