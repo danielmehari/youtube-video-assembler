@@ -306,20 +306,22 @@ make_background_music(work / "background_music.wav", manifest.get("category", "g
 # Caption looks, one per story type.
 #
 # Every look uses the Revid "Gram" geometry: UPPERCASE, left aligned block in the
-# lower third, soft drop shadow, words fade in one by one, two words per line.
-# What changes per story type is the font (and an optional accent colour for the
-# most important word of each caption).
+# lower third, soft drop shadow, words fade in one by one. Short captions stay on
+# one line; longer ones are stacked and one word gets a line of its own at a much
+# larger size (exactly like Revid's "EVERYONE LOVED / THE / OCEAN").
+# What changes per story type is the font and an optional accent colour for the
+# enlarged word.
 #
 # A manifest can optionally override the look with caption_profile:
 # animal | emotional | crime | gta6 | gram
 # ---------------------------------------------------------------------------
-GRAM_LOOK = {"font": "Inter Black", "bold": 0, "accent": None, "animation": "fade", "size": 66}
+GRAM_LOOK = {"font": "Inter Black", "bold": 0, "accent": None, "animation": "fade", "size": 66, "outline": 0, "char_w": 0.68}
 caption_profiles = {
     "animal": dict(GRAM_LOOK),   # exact Revid Gram look
     "gram": dict(GRAM_LOOK),
-    "emotional": {"font": "Playfair Display", "bold": 1, "accent": "&H0059D8FF", "animation": "fade", "size": 72},
-    "crime": {"font": "Anton", "bold": 0, "accent": "&H003C3CFF", "animation": "reveal", "size": 80},
-    "gta6": {"font": "Poppins ExtraBold", "bold": 0, "accent": "&H0000D7FF", "animation": "pop", "size": 62},
+    "emotional": {"font": "DM Serif Display", "bold": 0, "accent": "&H0059D8FF", "animation": "fade", "size": 74, "outline": 3, "char_w": 0.62},
+    "crime": {"font": "Anton", "bold": 0, "accent": "&H003C3CFF", "animation": "reveal", "size": 82, "outline": 3, "char_w": 0.50},
+    "gta6": {"font": "Poppins ExtraBold", "bold": 0, "accent": "&H0000D7FF", "animation": "pop", "size": 64, "outline": 3, "char_w": 0.72},
 }
 category = str(manifest.get("category", "general")).strip().lower().replace("-", "_").replace(" ", "_")
 profile_key = str(manifest.get("caption_profile", "")).strip().lower()
@@ -497,26 +499,67 @@ stop_words = {
 }
 font_size = caption_profile["size"]
 accent = caption_profile["accent"]
-line_gap = round(font_size * 1.22)
-edge = r'\bord0\shad3\4c&H000000&\4a&H55&\blur1'
+char_w = caption_profile["char_w"]
+outline = caption_profile["outline"]
+edge = r'\bord' + str(outline) + r'\3c&H101010&\shad3\4c&H000000&\4a&H55&\blur1'
+MAX_SINGLE_LINE_CHARS = 17      # shorter captions stay on one line, all words the same size
+BLOCK_CENTER_Y = 1400           # about 73% down the frame, like Revid
+BLOCK_LEFT_X = 110
+MAX_BLOCK_WIDTH = 860
+BIG_WORD_SCALES = [2.5, 1.7, 2.2, 1.6]   # one line is enlarged; the size changes from caption to caption
 
-for group in caption_groups:
+
+def layout_group(words, group_number):
+    """Revid Gram stacking: a short caption is one line; a longer one is split so that a
+    single word gets a line of its own and is shown much larger than the rest."""
+    if len(words) == 1 or len(" ".join(words)) <= MAX_SINGLE_LINE_CHARS:
+        return [{"words": list(range(len(words))), "scale": 1.0, "big": False}]
+    if len(words) == 2:
+        plan = [([0], False), ([1], True)]
+    elif len(words) == 3:
+        plan = [([0, 1], False), ([2], True)]
+    else:
+        plan = [([0, 1], False), ([2], True), (list(range(3, len(words))), False)]
+    lines = []
+    for indexes, big in plan:
+        scale = 1.0
+        if big:
+            scale = BIG_WORD_SCALES[group_number % len(BIG_WORD_SCALES)]
+            longest = max(len(words[i]) for i in indexes)
+            # never let the enlarged word run off the frame
+            scale = max(1.25, min(scale, MAX_BLOCK_WIDTH / (longest * char_w * font_size)))
+        lines.append({"words": indexes, "scale": scale, "big": big})
+    return lines
+
+
+for group_number, group in enumerate(caption_groups):
     group_words = group["words"]
     words = [item["text"].upper() for item in group_words]
     if not words:
         continue
 
-    emphasis_index = -1
+    lines = layout_group(words, group_number)
+    big_line = next((ln for ln in lines if ln["big"]), None)
+    accent_index = -1
     if accent:
-        choices = [
-            (i, word.strip(".,!?;:\"'"))
-            for i, word in enumerate(words)
-            if word.strip(".,!?;:\"'").upper() not in stop_words
-        ]
-        emphasis_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
+        if big_line:
+            accent_index = big_line["words"][0]
+        else:
+            choices = [
+                (i, word.strip(".,!?;:\"'"))
+                for i, word in enumerate(words)
+                if word.strip(".,!?;:\"'").upper() not in stop_words
+            ]
+            accent_index = max(choices, key=lambda item: (len(item[1]), item[0]))[0] if choices else len(words) - 1
 
-    lines = [words[:2], words[2:]]
-    lines = [line for line in lines if line]
+    # vertical stacking: each line is as tall as its font, the block stays centred
+    heights = [round(font_size * ln["scale"] * (0.98 if ln["big"] else 1.22)) for ln in lines]
+    top = BLOCK_CENTER_Y - sum(heights) / 2
+    centres = []
+    for height in heights:
+        centres.append(round(top + height / 2))
+        top += height
+
     group_start = group["start"]
     group_end = group["end"]
 
@@ -534,20 +577,16 @@ for group in caption_groups:
             continue
         fade_ms = min(160, max(70, round((stage_end - stage_start) * 300)))
 
-        offset = 0
-        for line_index, line in enumerate(lines):
-            # Block is centred around y=1390 (about 72% of the frame height, like Revid).
-            y = round(1390 + (line_index - (len(lines) - 1) / 2) * line_gap)
+        for line, y in zip(lines, centres):
+            line_size = round(font_size * line["scale"])
             rendered = []
-            for word in line:
-                global_index = offset
-                offset += 1
-                if global_index > reveal_index:
+            for word_index in line["words"]:
+                if word_index > reveal_index:
                     continue
-                safe_word = word.replace("{", r"\{").replace("}", r"\}")
-                color = accent if (accent and global_index == emphasis_index) else "&H00FFFFFF"
-                base = r'{\fs' + str(font_size) + r'\c' + color + edge
-                if global_index == reveal_index:
+                safe_word = words[word_index].replace("{", r"\{").replace("}", r"\}")
+                color = accent if (accent and word_index == accent_index) else "&H00FFFFFF"
+                base = r'{\fs' + str(line_size) + r'\c' + color + edge
+                if word_index == reveal_index:
                     animation = caption_profile["animation"]
                     if animation == "pop":
                         style = (base + r'\alpha&HFF&\fscx125\fscy125'
@@ -560,7 +599,7 @@ for group in caption_groups:
                     style = base + r'\alpha&H00&\fscx100\fscy100}'
                 rendered.append(style + safe_word)
             if rendered:
-                pos = r'{\an4\pos(110,' + str(y) + r')}'
+                pos = r'{\an4\pos(' + str(BLOCK_LEFT_X) + ',' + str(y) + r')}'
                 ass_events.append(
                     f'Dialogue: 0,{ass_time(stage_start)},{ass_time(stage_end)},Default,,0,0,0,,'
                     + pos + ' '.join(rendered)

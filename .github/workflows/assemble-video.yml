@@ -31,7 +31,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local/share/fonts/custom
-          key: caption-fonts-v1
+          key: caption-fonts-v2
       - name: Download caption fonts (only when not cached)
         run: |
           mkdir -p ~/.local/share/fonts/custom
@@ -42,12 +42,12 @@ jobs:
             fi
           }
           get_font Poppins-ExtraBold.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/poppins/Poppins-ExtraBold.ttf"
-          get_font PlayfairDisplay.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/playfairdisplay/PlayfairDisplay%5Bwght%5D.ttf"
+          get_font DMSerifDisplay-Regular.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/dmserifdisplay/DMSerifDisplay-Regular.ttf"
           get_font Anton-Regular.ttf "https://raw.githubusercontent.com/google/fonts/main/ofl/anton/Anton-Regular.ttf"
           fc-cache -f
           fc-match "Inter Black"
           fc-match "Poppins ExtraBold"
-          fc-match "Playfair Display"
+          fc-match "DM Serif Display"
           fc-match "Anton"
       - name: Restore cached Whisper model
         uses: actions/cache@v4
