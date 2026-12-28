@@ -15,7 +15,7 @@ permissions:
 jobs:
   assemble:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -58,16 +58,27 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           python -m pip install requests faster-whisper==1.1.1
-      - name: Download Drive assets, render MP4, and upload to Drive
+      - name: Prepare free Cloudflare pictures and voice (only when the story needs them)
         env:
           ASSETS_MANIFEST: ${{ inputs.assets_manifest }}
           OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          FLUX_TOKEN: ${{ secrets.FLUX_TOKEN }}
         run: |
           set -o pipefail
-          python scripts/assemble_video.py 2>&1 | tee render.log
+          python scripts/prepare_media.py 2>&1 | tee render.log
+      - name: Download Drive assets, render MP4, and upload to Drive
+        env:
+          OUTPUT_DRIVE_FOLDER_ID: "1xIzJgwgcKQYNWcdjg5WMR3C8doul_IVr"
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+        run: |
+          set -o pipefail
+          export ASSETS_MANIFEST="$(cat manifest_final.json)"
+          python scripts/assemble_video.py 2>&1 | tee -a render.log
       - name: Open an issue with the error when the render fails
         if: failure()
         env:
