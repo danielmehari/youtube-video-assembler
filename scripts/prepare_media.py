@@ -8,6 +8,7 @@ Anything else: nothing to do. The result is written to manifest_final.json, whic
 import base64
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -89,6 +90,21 @@ def ask_worker(path, payload, attempts=4):
     raise RuntimeError(f"Cloudflare worker {path} failed after {attempts} tries: {last_error}")
 
 
+def clean_picture_prompt(prompt):
+    """FLUX draws any quoted words or 'text' it is told about, and it misspells them.
+    Remove those and tell it explicitly that the picture has no writing."""
+    text = str(prompt)
+    # words in double quotes, or in single quotes that are not apostrophes
+    text = re.sub(r'["\u201c][^"\u201d]{2,80}["\u201d]', "glowing abstract symbols", text)
+    text = re.sub(r"(?<![A-Za-z])['\u2018][^'\u2019]{2,80}['\u2019](?![A-Za-z])", "glowing abstract symbols", text)
+    # phrases that ask for writing on screens
+    text = re.sub(r"\b(?:with )?the text\b", "with", text, flags=re.I)
+    text = re.sub(r"\b(?:bright |stark )?white text\b|\bchat log\b|\bscrolls? rapidly\b|\bscrolling\b|\btyping\b|\btyped\b",
+                  "glowing icons", text, flags=re.I)
+    text = text.strip()[:1900]
+    return text + " All screens show only icons, charts and glowing shapes. No text, no letters, no numbers and no words anywhere in the picture."
+
+
 story = download_story()
 scenes = story.get("scenes", [])[:15]
 if len(scenes) < 15:
@@ -96,7 +112,7 @@ if len(scenes) < 15:
 
 if images_source == "flux":
     for number, scene in enumerate(scenes, start=1):
-        prompt = str(scene["image_prompt"]).strip()[:2040]
+        prompt = clean_picture_prompt(scene["image_prompt"])[:2040]
         data = ask_worker("/generate", {"prompt": prompt, "width": 720, "height": 1280})
         extension = "jpg" if data.get("mime_type") == "image/jpeg" else "png"
         picture = base64.b64decode(data["image_base64"])
