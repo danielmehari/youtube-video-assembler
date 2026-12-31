@@ -617,21 +617,21 @@ for group_number, group in enumerate(caption_groups):
                     color = accent
                 else:
                     color = "&H00FFFFFF"
-                base = r'{\\fs' + str(line_size) + r'\\c' + color + edge
+                base = r'{\fs' + str(line_size) + r'\c' + color + edge
                 if word_index == reveal_index:
                     animation = caption_profile["animation"]
                     pop_scale = 118 if line_size <= font_size * 1.25 else 108
                     if animation == "pop":
-                        style = (base + r'\\alpha&HFF&\\fscx' + str(pop_scale) + r'\\fscy' + str(pop_scale)
-                                 + r'\\t(0,' + str(min(140, fade_ms)) + r',\\alpha&H00&\\fscx100\\fscy100)}')
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(min(140, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "reveal":
-                        style = (base + r'\\alpha&HFF&\\fscx' + str(pop_scale) + r'\\fscy' + str(pop_scale)
-                                 + r'\\t(0,' + str(min(120, fade_ms)) + r',\\alpha&H00&\\fscx100\\fscy100)}')
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     else:
-                        style = (base + r'\\alpha&HFF&\\fscx' + str(pop_scale) + r'\\fscy' + str(pop_scale)
-                                 + r'\\t(0,' + str(fade_ms) + r',\\alpha&H00&\\fscx100\\fscy100)}')
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
                 else:
-                    style = base + r'\\alpha&H00&\\fscx100\\fscy100}'
+                    style = base + r'\alpha&H00&\fscx100\fscy100}'
 
                 rendered.append(style + safe_word)
             if rendered:
@@ -773,12 +773,12 @@ def upload_sidecar(local_name, drive_name, mime_type):
     }).encode("utf-8")
     side_media = path.read_bytes()
     side_body = (
-        b"--" + side_boundary.encode() + b"\\r\\n"
-        b"Content-Type: application/json; charset=UTF-8\\r\\n\\r\\n"
-        + side_metadata + b"\\r\\n"
-        + b"--" + side_boundary.encode() + b"\\r\\n"
-        + f"Content-Type: {mime_type}\\r\\n\\r\\n".encode()
-        + side_media + b"\\r\\n"
+        b"--" + side_boundary.encode() + b"\r\n"
+        b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+        + side_metadata + b"\r\n"
+        + b"--" + side_boundary.encode() + b"\r\n"
+        + f"Content-Type: {mime_type}\r\n\r\n".encode()
+        + side_media + b"\r\n"
         + b"--" + side_boundary.encode() + b"--"
     )
     side_response = requests.post(
