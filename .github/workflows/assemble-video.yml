@@ -53,7 +53,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/huggingface
-          key: whisper-small-en-v1
+          key: whisper-base-en-v1
       - name: Install Python dependencies
         run: |
           python -m pip install --upgrade pip
@@ -66,7 +66,6 @@ jobs:
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
           FLUX_TOKEN: ${{ secrets.FLUX_TOKEN }}
-          WORKER_BEARER_TOKEN: ${{ secrets.CLOUDFLARE_TOKEN }}
         run: |
           set -o pipefail
           python scripts/prepare_media.py 2>&1 | tee render.log
@@ -76,8 +75,6 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
-          WHISPER_MODEL: small.en
-          WHISPER_COMPUTE_TYPE: int8
         run: |
           set -o pipefail
           export ASSETS_MANIFEST="$(cat manifest_final.json)"
@@ -99,11 +96,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ fromJSON(inputs.assets_manifest).episode_id }}-final-video
-          path: |
-            work/*_final*.mp4
-            work/subtitles.srt
-            work/subtitles.ass
-            work/word_timestamps.json
-            work/alignment_report.json
+          path: work/*_final*.mp4
           if-no-files-found: warn
           retention-days: 7

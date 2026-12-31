@@ -4,13 +4,11 @@ Cloud-based portrait video assembly using GitHub Actions, FFmpeg, and Google Dri
 
 ## Expected Google Drive files
 
-Each episode supports 1–24 numbered images (`EPISODE_ID_1.png` through `EPISODE_ID_N.png`; 15 scenes by default), plus either a single narration/SRT pair or per-scene voice tracks.
+Each episode must contain 15 numbered images (`EPISODE_ID_1.png` through `EPISODE_ID_15.png`), `EPISODE_ID_narration.wav`, and `EPISODE_ID_subtitles.srt`.
 
 Example: `YT-1_1.png` ... `YT-1_15.png`, `YT-1_narration.wav`, and `YT-1_subtitles.srt`.
 
 The workflow renders a 60-second, 1080x1920, 30 fps MP4, burns in SRT subtitles, and uploads the result to the same Drive folder as `EPISODE_ID_final.mp4`.
-
-For reference-guided character generation and speech-synchronized captions, see [Character continuity and subtitle timing](docs/CHARACTER_CONTINUITY.md).
 
 ## One-time setup
 
