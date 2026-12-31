@@ -7,6 +7,7 @@ import math
 import wave
 import struct
 import re
+import difflib
 import sys
 import traceback
 from pathlib import Path
@@ -36,8 +37,8 @@ manifest = json.loads(os.environ["ASSETS_MANIFEST"])
 episode_id = manifest["episode_id"]
 assets = manifest["files"]
 scene_count = int(manifest.get("scene_count", 15))
-if scene_count < 1 or scene_count > 15:
-    raise RuntimeError(f"scene_count must be between 1 and 15; got {scene_count}")
+if scene_count < 1 or scene_count > 24:
+    raise RuntimeError(f"scene_count must be between 1 and 24; got {scene_count}")
 work = Path("work")
 work.mkdir(exist_ok=True)
 
@@ -168,29 +169,8 @@ if flat_audio and not legacy_audio:
     total_duration = probe_duration(work / "narration.wav")
     if total_duration < 10 or total_duration > 120:
         raise RuntimeError(f"Unexpected narration duration: {total_duration:.2f}s")
-    # Fit subtitle timings to the actual generated narration duration. TTS
-    # delivery speed can vary, so scale the prepared cue timestamps proportionally.
-    subtitle_end = max((end for _, end, _ in cues), default=total_duration)
-    if subtitle_end <= 0:
-        raise RuntimeError("Subtitle cues have no positive duration.")
-    timing_scale = total_duration / subtitle_end if cues else 1.0
-    if abs(timing_scale - 1.0) > 0.001:
-        def scaled_srt_time(seconds):
-            milliseconds = round(seconds * timing_scale * 1000)
-            hours = milliseconds // 3600000
-            minutes = (milliseconds // 60000) % 60
-            secs = (milliseconds // 1000) % 60
-            millis = milliseconds % 1000
-            return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
-        adjusted_blocks = []
-        for index, (start, end, caption) in enumerate(cues, start=1):
-            adjusted_blocks.append(
-                f"{index}\n{scaled_srt_time(start)} --> {scaled_srt_time(end)}\n{caption}"
-            )
-        (work / "subtitles.srt").write_text(
-            "\n\n".join(adjusted_blocks) + "\n", encoding="utf-8"
-        )
-        cues = parse_srt_cues(work / "subtitles.srt")
+    # Source SRT timings are not stretched to fit the voice duration. They are
+    # used only as a text reference; subtitles are timed from the actual narration.
     # SRT cue count is independent of scene count; distribute the still images
     # evenly over the narration while preserving the original subtitle timings.
     scene_durations = [total_duration / scene_count] * scene_count
@@ -382,8 +362,8 @@ def group_aligned_words(word_items, max_words=4, pause_threshold=0.55):
         if not current:
             return
         group_words = list(current)
-        start = max(0.0, group_words[0]["start"] - 0.03)
-        end = min(total_duration, group_words[-1]["end"] + 0.16)
+        start = max(0.0, group_words[0]["start"] - 0.015)
+        end = min(total_duration, group_words[-1]["end"] + 0.08)
         if end <= start:
             end = min(total_duration, start + 0.25)
         groups.append({"start": start, "end": end, "words": group_words})
@@ -403,91 +383,138 @@ def group_aligned_words(word_items, max_words=4, pause_threshold=0.55):
 
 
 def transcribe_word_timestamps(audio_path):
+    """Create word timestamps from the final narration audio; never estimate them from SRT."""
+    model_name = os.environ.get("WHISPER_MODEL", "small.en").strip() or "small.en"
+    compute_type = os.environ.get("WHISPER_COMPUTE_TYPE", "int8").strip() or "int8"
     try:
         from faster_whisper import WhisperModel
-        print("Starting English word-level speech alignment with Whisper base.en...")
-        model = WhisperModel("base.en", device="cpu", compute_type="int8")
+        print(f"Starting strict English word-level audio recognition with Whisper {model_name}...")
+        model = WhisperModel(model_name, device="cpu", compute_type=compute_type)
         segments, info = model.transcribe(
             str(audio_path),
             language="en",
             beam_size=5,
             word_timestamps=True,
-            vad_filter=True,
+            vad_filter=False,
             condition_on_previous_text=False,
             temperature=0.0,
         )
         result = []
         for segment in segments:
             for word in (segment.words or []):
-                text = str(word.word or "").strip()
-                if not text:
+                spoken_word = str(word.word or "").strip()
+                if not spoken_word:
                     continue
-                start = max(0.0, float(word.start))
-                end = max(start + 0.04, float(word.end))
-                if start >= total_duration:
+                raw_start = getattr(word, "start", None)
+                raw_end = getattr(word, "end", None)
+                if raw_start is None or raw_end is None:
                     continue
-                result.append({
-                    "start": start,
-                    "end": min(total_duration, end),
-                    "text": text,
-                })
-        result.sort(key=lambda item: item["start"])
-        if result:
-            print(f"Whisper aligned {len(result)} spoken words.")
-            return result
-        print("WARNING: Whisper returned no word timestamps; using source SRT timing.")
+                start = max(0.0, float(raw_start))
+                end = min(total_duration, float(raw_end))
+                if start >= total_duration or end <= start:
+                    continue
+                item = {"start": start, "end": end, "text": spoken_word}
+                probability = getattr(word, "probability", None)
+                if probability is not None:
+                    item["probability"] = round(float(probability), 4)
+                result.append(item)
+        result.sort(key=lambda item: (item["start"], item["end"]))
+        if len(result) < 5:
+            raise RuntimeError(f"Whisper returned only {len(result)} valid word timestamps.")
+        print(f"Whisper {model_name} timed {len(result)} spoken words from the final narration audio.")
+        return result
     except Exception as exc:
-        print(f"WARNING: Word-level Whisper alignment unavailable ({exc}); using source SRT timing.")
-    return []
+        raise RuntimeError(
+            "Strict subtitle timing failed. The render was stopped instead of "
+            "inventing timings from the source SRT. Check the Whisper model download, "
+            "audio file, and GitHub Actions logs. Original error: " + str(exc)
+        ) from exc
 
+
+# Keep the source script separately for a transcript comparison report.
+source_srt_path = work / "subtitles_source.srt"
+if (work / "subtitles.srt").exists():
+    source_srt_path.write_text(
+        (work / "subtitles.srt").read_text(encoding="utf-8-sig"), encoding="utf-8"
+    )
 
 aligned_words = transcribe_word_timestamps(work / "narration.wav")
-caption_groups = []
+caption_groups = group_aligned_words(aligned_words)
+if not caption_groups:
+    raise RuntimeError("No caption groups were created from the actual narration audio.")
 
-if aligned_words:
-    caption_groups = group_aligned_words(aligned_words)
-    aligned_srt_blocks = []
-    for index, group in enumerate(caption_groups, start=1):
-        caption = " ".join(word["text"] for word in group["words"])
-        aligned_srt_blocks.append(
-            f"{index}\n{format_srt_timestamp(group['start'])} --> "
-            f"{format_srt_timestamp(group['end'])}\n{caption}"
-        )
-    (work / "subtitles.srt").write_text(
-        "\n\n".join(aligned_srt_blocks) + "\n", encoding="utf-8"
+aligned_srt_blocks = []
+for index, group in enumerate(caption_groups, start=1):
+    caption = " ".join(word["text"] for word in group["words"])
+    aligned_srt_blocks.append(
+        f"{index}\n{format_srt_timestamp(group['start'])} --> "
+        f"{format_srt_timestamp(group['end'])}\n{caption}"
     )
-    print(f"Created {len(caption_groups)} speech-synchronized subtitle cues.")
-else:
-    # Safe fallback: distribute words across their original SRT cue durations.
-    # This is less precise than Whisper, but still gives readable phrase-sized captions.
-    # The subtitles.srt file exists in both audio modes (it is written from story.json
-    # in per-scene mode), so read the cues from it here.
-    original_cues = parse_srt_cues(work / "subtitles.srt")
-    if not original_cues:
-        raise RuntimeError("Whisper could not align speech and no source SRT subtitles were supplied.")
-    for cue_start, cue_end, caption in original_cues:
-        tokens = caption.split()
-        if not tokens:
-            continue
-        duration = max(0.05, cue_end - cue_start)
-        per_word = duration / len(tokens)
-        for offset in range(0, len(tokens), 4):
-            chunk = tokens[offset:offset + 4]
-            first_index = offset
-            last_index = offset + len(chunk) - 1
-            word_items = []
-            for local_index, token in enumerate(chunk):
-                absolute_index = first_index + local_index
-                word_items.append({
-                    "start": cue_start + absolute_index * per_word,
-                    "end": cue_start + (absolute_index + 1) * per_word,
-                    "text": token,
-                })
-            caption_groups.append({
-                "start": word_items[0]["start"],
-                "end": word_items[-1]["end"],
-                "words": word_items,
-            })
+(work / "subtitles.srt").write_text(
+    "\n\n".join(aligned_srt_blocks) + "\n", encoding="utf-8"
+)
+
+source_cues_for_audit = parse_srt_cues(source_srt_path) if source_srt_path.exists() else []
+source_tokens = [
+    normalized for _, _, caption in source_cues_for_audit
+    for token in caption.split()
+    if (normalized := re.sub(r"[^A-Z0-9']", "", token.upper()))
+]
+recognized_tokens = [
+    normalized for item in aligned_words
+    if (normalized := re.sub(r"[^A-Z0-9']", "", item["text"].upper()))
+]
+script_match_ratio = (
+    difflib.SequenceMatcher(a=source_tokens, b=recognized_tokens, autojunk=False).ratio()
+    if source_tokens else None
+)
+word_timing_payload = {
+    "episode_id": episode_id,
+    "audio_file": "narration.wav",
+    "method": "faster-whisper audio-derived word timestamps",
+    "model": os.environ.get("WHISPER_MODEL", "small.en"),
+    "audio_duration_seconds": round(total_duration, 3),
+    "word_count": len(aligned_words),
+    "words": [
+        {
+            "index": index,
+            "text": item["text"],
+            "start_seconds": round(item["start"], 3),
+            "end_seconds": round(item["end"], 3),
+            **({"probability": item["probability"]} if "probability" in item else {}),
+        }
+        for index, item in enumerate(aligned_words, start=1)
+    ],
+}
+(work / "word_timestamps.json").write_text(
+    json.dumps(word_timing_payload, ensure_ascii=False, indent=2), encoding="utf-8"
+)
+alignment_report = {
+    "episode_id": episode_id,
+    "status": "audio_timed",
+    "method": "faster-whisper word-level timestamps from the exact narration audio used in the MP4",
+    "model": os.environ.get("WHISPER_MODEL", "small.en"),
+    "audio_duration_seconds": round(total_duration, 3),
+    "word_count": len(aligned_words),
+    "subtitle_cue_count": len(caption_groups),
+    "source_script_word_count": len(source_tokens),
+    "recognized_audio_word_count": len(recognized_tokens),
+    "source_script_match_ratio": round(script_match_ratio, 4) if script_match_ratio is not None else None,
+    "source_script_match_warning": bool(script_match_ratio is not None and script_match_ratio < 0.85),
+    "note": "Subtitle text and timing are generated from the final narration audio. The source SRT is used only as a text comparison reference.",
+}
+(work / "alignment_report.json").write_text(
+    json.dumps(alignment_report, ensure_ascii=False, indent=2), encoding="utf-8"
+)
+if alignment_report["source_script_match_warning"]:
+    print(
+        "WARNING: Audio transcript differs from the source subtitle/script text "
+        f"(match ratio {script_match_ratio:.3f}). Captions still follow the spoken audio."
+    )
+print(
+    f"Created {len(caption_groups)} subtitle cues from {len(aligned_words)} spoken words; "
+    "no proportional-timing fallback was used."
+)
 
 
 ass_events = []
@@ -584,19 +611,28 @@ for group_number, group in enumerate(caption_groups):
                 if word_index > reveal_index:
                     continue
                 safe_word = words[word_index].replace("{", r"\{").replace("}", r"\}")
-                color = accent if (accent and word_index == accent_index) else "&H00FFFFFF"
+                if word_index == reveal_index:
+                    color = "&H000000FF"  # active spoken word: red
+                elif accent and word_index == accent_index:
+                    color = accent
+                else:
+                    color = "&H00FFFFFF"
                 base = r'{\fs' + str(line_size) + r'\c' + color + edge
                 if word_index == reveal_index:
                     animation = caption_profile["animation"]
+                    pop_scale = 118 if line_size <= font_size * 1.25 else 108
                     if animation == "pop":
-                        style = (base + r'\alpha&HFF&\fscx125\fscy125'
-                                 + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(min(140, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     elif animation == "reveal":
-                        style = base + r'\alpha&HFF&\t(0,' + str(min(100, fade_ms)) + r',\alpha&H00&)}'
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(min(120, fade_ms)) + r',\alpha&H00&\fscx100\fscy100)}')
                     else:
-                        style = base + r'\alpha&HFF&\t(0,' + str(fade_ms) + r',\alpha&H00&)}'
+                        style = (base + r'\alpha&HFF&\fscx' + str(pop_scale) + r'\fscy' + str(pop_scale)
+                                 + r'\t(0,' + str(fade_ms) + r',\alpha&H00&\fscx100\fscy100)}')
                 else:
                     style = base + r'\alpha&H00&\fscx100\fscy100}'
+
                 rendered.append(style + safe_word)
             if rendered:
                 pos = r'{\an4\pos(' + str(BLOCK_LEFT_X) + ',' + str(y) + r')}'
@@ -723,7 +759,59 @@ if not upload.ok:
     raise RuntimeError(
         f"Google Drive upload failed: HTTP {upload.status_code}: {upload.text}"
     )
-uploaded = upload.json()
+uploaded = upload.json() 
+
+def upload_sidecar(local_name, drive_name, mime_type):
+    path = work / local_name
+    if not path.exists():
+        raise RuntimeError(f"Expected subtitle sidecar was not generated: {local_name}")
+    side_boundary = "sidecar_" + uuid.uuid4().hex
+    side_metadata = json.dumps({
+        "name": drive_name,
+        "mimeType": mime_type,
+        "parents": [folder_id],
+    }).encode("utf-8")
+    side_media = path.read_bytes()
+    side_body = (
+        b"--" + side_boundary.encode() + b"\r\n"
+        b"Content-Type: application/json; charset=UTF-8\r\n\r\n"
+        + side_metadata + b"\r\n"
+        + b"--" + side_boundary.encode() + b"\r\n"
+        + f"Content-Type: {mime_type}\r\n\r\n".encode()
+        + side_media + b"\r\n"
+        + b"--" + side_boundary.encode() + b"--"
+    )
+    side_response = requests.post(
+        "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,name,webViewLink",
+        data=side_body,
+        headers={
+            "Authorization": f"Bearer {user_access_token}",
+            "Content-Type": f"multipart/related; boundary={side_boundary}",
+        },
+        timeout=180,
+    )
+    if not side_response.ok:
+        raise RuntimeError(
+            f"Google Drive upload failed for {drive_name}: "
+            f"HTTP {side_response.status_code}: {side_response.text[:600]}"
+        )
+    return side_response.json()
+
+
+sidecar_uploads = {}
+for local_name, suffix, mime_type in [
+    ("subtitles.srt", "_subtitles.srt", "text/plain"),
+    ("subtitles.ass", "_subtitles.ass", "text/plain"),
+    ("word_timestamps.json", "_word_timestamps.json", "application/json"),
+    ("alignment_report.json", "_alignment_report.json", "application/json"),
+]:
+    saved_sidecar = upload_sidecar(local_name, f"{episode_id}{suffix}", mime_type)
+    sidecar_uploads[local_name] = {
+        "drive_file_id": saved_sidecar.get("id"),
+        "drive_file_name": saved_sidecar.get("name"),
+        "drive_web_view_link": saved_sidecar.get("webViewLink"),
+    }
+
 print(json.dumps({
     "status": "rendered_and_uploaded",
     "episode_id": episode_id,
@@ -731,4 +819,6 @@ print(json.dumps({
     "drive_file_id": uploaded.get("id"),
     "drive_file_name": uploaded.get("name"),
     "drive_web_view_link": uploaded.get("webViewLink"),
+    "sidecar_files": sidecar_uploads,
+    "subtitle_alignment": alignment_report,
 }))
