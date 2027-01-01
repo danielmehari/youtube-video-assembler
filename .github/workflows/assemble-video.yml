@@ -79,6 +79,16 @@ jobs:
           set -o pipefail
           export ASSETS_MANIFEST="$(cat manifest_final.json)"
           python scripts/assemble_video.py 2>&1 | tee -a render.log
+      - name: Email the ready-to-post pack (skipped when the email secrets are not set)
+        if: success()
+        continue-on-error: true
+        env:
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+          AP_WEBHOOK_URL: ${{ secrets.AP_WEBHOOK_URL }}
+          AP_WEBHOOK_TOKEN: ${{ secrets.AP_WEBHOOK_TOKEN }}
+        run: python scripts/notify_post_pack.py
       - name: Open an issue with the error when the render fails
         if: failure()
         env:
